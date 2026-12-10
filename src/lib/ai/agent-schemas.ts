@@ -102,18 +102,8 @@ const intakeItemSchema = z.object({
 });
 
 export const intakeRepairOutputSchema = z.object({
-  items: z.array(z.object({
-    requestedText: z.coerce.string().min(1),
+  items: z.array(intakeItemSchema.extend({
     product: z.coerce.string().min(1),
-    brand: optionalIntakeText,
-    model: optionalIntakeText,
-    partNumber: optionalIntakeText,
-    quantity: z.coerce.number().positive().optional(),
-    unit: z.coerce.string().min(1).optional(),
-    specifications: z.array(z.coerce.string().min(1)).default([]),
-    deliveryRequirement: z.coerce.string().min(1).optional(),
-    confidence: z.coerce.number().min(0).max(1),
-    inferredFields: z.array(z.enum(['product','brand','model','partNumber','quantity','unit','specification','delivery'])).default([]),
     evidence: z.coerce.string().min(1),
   })).min(1),
 });
