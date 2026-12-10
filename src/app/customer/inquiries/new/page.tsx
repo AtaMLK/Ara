@@ -25,7 +25,7 @@ export default function NewCustomerInquiryPage() {
           });
           if (result?.ok) redirect(`/customer/inquiries/${result.inquiryId}`);
         }}>
-          <label className="form-field"><span>Request title <small>Optional</small></span><input name="title" placeholder="e.g. Hydraulic cylinder spare parts" maxLength={200} /></label>
+          <label className="form-field"><span>Request title <small>Optional</small></span><input name="title" maxLength={200} /></label>
           <label className="form-field"><span>What do you need? <small>Required</small></span><textarea name="originalCustomerText" required maxLength={20000} rows={9} placeholder="Describe the products, models, part numbers, quantities, specifications, delivery requirements, or anything else you know." /></label>
           <label className="form-field"><span>Attachments <small>Optional · PDF, Excel, CSV, PNG, JPG, WEBP · max 10 MB each</small></span><input name="files" type="file" multiple accept=".pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.webp" /></label>
           <label className="form-field"><span>Additional notes <small>Optional</small></span><textarea name="description" maxLength={5000} rows={4} placeholder="Anything else ARAT should know?" /></label>
