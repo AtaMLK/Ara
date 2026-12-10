@@ -22,14 +22,14 @@ test('sent emails reuse their receipt instead of sending twice', async () => {
   assert.deepEqual(await dispatchEmailOnce(reservation, store, deliver), { ...receipt, threadId: undefined });
   assert.equal(sends, 1);
 });
-test('concurrent workers cannot both enter SMTP', async () => {
+test('concurrent workers cannot both enter the email transport', async () => {
   const store = memoryStore(); let finish; let sends = 0;
   const delivery = new Promise(resolve => { finish = resolve; });
   const first = dispatchEmailOnce(reservation, store, async () => { sends++; await delivery; return receipt; });
   await assert.rejects(dispatchEmailOnce(reservation, store, async () => { sends++; return receipt; }), /already sending/);
   finish(); await first; assert.equal(sends, 1);
 });
-test('SMTP uncertainty blocks all automatic retries', async () => {
+test('Delivery uncertainty blocks all automatic retries', async () => {
   const store = memoryStore(); let sends = 0;
   await assert.rejects(dispatchEmailOnce(reservation, store, async () => { sends++; throw new Error('Connection lost after DATA'); }), /could not be confirmed/);
   await assert.rejects(dispatchEmailOnce(reservation, store, async () => { sends++; return receipt; }), /uncertain/);

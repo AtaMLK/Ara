@@ -434,12 +434,10 @@ export async function getCustomerInquiryFileUrlAction(input: { inquiryId: string
 }
 
 
-export async function getAdminInquiryFileUrlAction(input: { inquiryId: string; fileId: string }) {
+export async function getAdminInquiryFileUrlAction(input: { inquiryId: string; fileId: string; download?: boolean }) {
   try {
-    const parsed = z.object({ inquiryId: idSchema, fileId: idSchema }).parse(input);
-    await requireAdmin();
-
-    const supabase = createSupabaseAdminClient();
+    const parsed = z.object({ inquiryId: idSchema, fileId: idSchema, download: z.boolean().optional() }).parse(input);
+    const { supabase } = await requireAdmin();
     const { data: file, error } = await supabase
       .from('inquiry_files')
       .select('id,storage_path,original_name,mime_type')
@@ -451,7 +449,7 @@ export async function getAdminInquiryFileUrlAction(input: { inquiryId: string; f
 
     const { data, error: signedError } = await supabase.storage
       .from('inquiry-files')
-      .createSignedUrl(file.storage_path, 600);
+      .createSignedUrl(file.storage_path, 300, parsed.download ? { download: file.original_name } : undefined);
 
     if (signedError || !data?.signedUrl) {
       throw new ToolError('TRANSIENT', 'Could not create file access link');
@@ -688,9 +686,9 @@ export async function sendClarificationAction(input: { inquiryId: string; clarif
     if (!customer?.email) throw new ToolError('VALIDATION', 'Customer email is not configured');
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-    const from = process.env.EMAIL_FROM;
+    const from = process.env.EMAIL_FROM || process.env.SMTP_FROM || process.env.SMTP_USER;
     if (!appUrl || !from) {
-      throw new ToolError('VALIDATION', 'NEXT_PUBLIC_APP_URL and EMAIL_FROM must be configured');
+      throw new ToolError('VALIDATION', 'Email sending is not configured for this environment. Configure the sender address and email service before sending.');
     }
 
     const customerName = customer.company_name || customer.name;
@@ -1454,14 +1452,15 @@ export async function updateCustomerQuoteItemQuantityAction(itemId: string, quan
   try {
     const parsed = z.object({ itemId: idSchema, quantity: z.number().positive().finite() }).parse({ itemId, quantity });
     const { supabase } = await requireAdmin();
-    const { data: item, error } = await supabase.from('customer_quote_items').select('id,customer_quote_id').eq('id',parsed.itemId).single();
+    const { data: item, error } = await supabase.from('customer_quote_items').select('id,customer_quote_id,quantity,price_status').eq('id',parsed.itemId).single();
     if (error || !item) throw new ToolError('NOT_FOUND','Quote item not found');
     const { data: quote } = await supabase.from('customer_quotes').select('id,status').eq('id',item.customer_quote_id).single();
     if (!quote || !['draft','pending_approval'].includes(quote.status)) throw new ToolError('CONFLICT','Only editable quotes can be changed');
-    const { error:updateError } = await supabase.from('customer_quote_items').update({ quantity: parsed.quantity, price_status:'suggested' }).eq('id',item.id);
-    if (updateError) throw new ToolError('CONFLICT','Quantity could not be updated');
+    if(Number(item.quantity)===parsed.quantity)return {ok:true,quantity:Number(item.quantity),priceStatus:String(item.price_status)};
+    const { data:updated,error:updateError } = await supabase.from('customer_quote_items').update({ quantity: parsed.quantity, price_status:'suggested' }).eq('id',item.id).select('quantity,price_status').single();
+    if (updateError||!updated) throw new ToolError('CONFLICT','Quantity could not be updated');
     revalidatePath('/quotes'); revalidatePath('/quotes/'+quote.id);
-    return {ok:true};
+    return {ok:true,quantity:Number(updated.quantity),priceStatus:String(updated.price_status)};
   } catch(error) { fail(error); }
 }
 
@@ -1596,15 +1595,16 @@ export async function approveCustomerQuoteAction(quoteId: string) {
 
     if (quoteError || !quote) throw new ToolError('NOT_FOUND', 'Customer quote not found');
     if (quote.status !== 'pending_approval') throw new ToolError('CONFLICT', 'Quote is not awaiting approval');
+    if(quote.valid_until&&quote.valid_until<new Date().toISOString().slice(0,10))throw new ToolError('VALIDATION','Update the expired quotation validity before sending.');
 
     const { data: pendingItems, error: itemError } = await supabase
       .from('customer_quote_items')
-      .select('id,product_id,quantity,unit_price,total,price_status,supplier_products(product_name,model_part_number)')
+      .select('id,description,model,product_id,quantity,unit_price,total,price_status,supplier_products(product_name,model_part_number)')
       .eq('customer_quote_id', parsed)
       .order('created_at', { ascending: true });
 
     if (itemError) throw new ToolError('TRANSIENT', itemError.message);
-    if (!pendingItems?.length || pendingItems.some((item) => item.price_status !== 'admin_confirmed')) {
+    if (!pendingItems?.length || pendingItems.some((item) => item.price_status !== 'admin_confirmed' || item.unit_price==null || !Number.isFinite(Number(item.unit_price)) || Number(item.unit_price)<0 || !Number.isFinite(Number(item.quantity)) || Number(item.quantity)<=0)) {
       throw new ToolError('APPROVAL_REQUIRED', 'Every customer quote item price must be confirmed by Admin');
     }
 
@@ -1619,9 +1619,9 @@ export async function approveCustomerQuoteAction(quoteId: string) {
     }
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-    const from = process.env.EMAIL_FROM;
+    const from = process.env.EMAIL_FROM || process.env.SMTP_FROM || process.env.SMTP_USER;
     if (!appUrl || !from) {
-      throw new ToolError('VALIDATION', 'NEXT_PUBLIC_APP_URL and EMAIL_FROM must be configured');
+      throw new ToolError('VALIDATION', 'Email sending is not configured for this environment. Configure the sender address and email service before sending.');
     }
 
     const adminSupabase = createSupabaseAdminClient();
@@ -1648,8 +1648,8 @@ export async function approveCustomerQuoteAction(quoteId: string) {
 
     const rows = pendingItems.map((item) => {
       const product = Array.isArray(item.supplier_products) ? item.supplier_products[0] : item.supplier_products;
-      const productName = product?.product_name || product?.model_part_number || 'Quoted item';
-      const model = product?.model_part_number && product?.product_name ? `<div style="color:#6b7280;font-size:12px">${escapeHtml(product.model_part_number)}</div>` : '';
+      const productName = item.description || product?.product_name || item.model || product?.model_part_number || 'Quoted item';
+      const model = (item.model || product?.model_part_number) ? `<div style="color:#6b7280;font-size:12px">${escapeHtml(item.model || product?.model_part_number)}</div>` : '';
       return `<tr>
         <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb">${escapeHtml(productName)}${model}</td>
         <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right">${escapeHtml(item.quantity)}</td>
@@ -1701,7 +1701,7 @@ export async function approveCustomerQuoteAction(quoteId: string) {
 
     const textLines = pendingItems.map((item) => {
       const product = Array.isArray(item.supplier_products) ? item.supplier_products[0] : item.supplier_products;
-      const productName = product?.product_name || product?.model_part_number || 'Quoted item';
+      const productName = item.description || product?.product_name || item.model || product?.model_part_number || 'Quoted item';
       return `- ${productName} | Qty: ${item.quantity} | Unit: ${Number(item.unit_price).toFixed(2)} ${quote.currency} | Total: ${Number(item.total).toFixed(2)} ${quote.currency}`;
     }).join('\n');
 

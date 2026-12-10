@@ -54,7 +54,7 @@ export default async function Dashboard() {
               <div>{label(item.eventType)}</div>
               <div><span className="badge">{label(item.actorType)}</span></div>
               <div>{formatDate(item.createdAt)}</div>
-              <Link className="muted dashboard-inquiry-link" href={`/inquiries/${item.inquiryId}`}>{item.inquiryId.slice(0, 8)}…</Link>
+              <Link className="muted dashboard-inquiry-link" href={`/inquiries/${item.inquiryId}`}>{item.inquiryReference ?? 'View inquiry'}</Link>
             </div>
           ))}
         </div>

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { displayText, quoteDisplayReference } from '@/lib/ui/display-text';
 import { notFound } from 'next/navigation';
 import { requireCustomerInquiryAccess } from '@/lib/ai/guards';
 import CustomerQuoteActions from './quote-actions';
@@ -13,7 +14,7 @@ export default async function CustomerQuotePage({ params, searchParams }: Props)
 
   const { data: quotes, error } = await supabase
     .from('customer_quotes')
-    .select('id,inquiry_id,reference,revision_number,status,currency,valid_until,subject,body,sent_at,decision_reason,decision_text,decided_at')
+    .select('id,inquiry_id,reference,display_reference,revision_number,status,currency,valid_until,subject,body,sent_at,decision_reason,decision_text,decided_at')
     .eq('inquiry_id', id)
     .in('status', ['sent','accepted','rejected','revision_requested','superseded'])
     .order('revision_number', { ascending: false });
@@ -58,7 +59,7 @@ export default async function CustomerQuotePage({ params, searchParams }: Props)
       </header>
 
       <div className="cq-meta" aria-label="Quotation information">
-        <div className="cq-meta-reference"><span>Quotation reference</span><strong>{quote.reference}</strong></div>
+        <div className="cq-meta-reference"><span>Quotation reference</span><strong>{quoteDisplayReference(quote.reference, quote.display_reference)}</strong></div>
         <div><span>Version</span><strong>Revision {quote.revision_number}</strong></div>
         <div><span>Currency</span><strong>{quote.currency}</strong></div>
         <div><span>Valid until</span><strong>{dateLabel}</strong></div>
@@ -73,8 +74,8 @@ export default async function CustomerQuotePage({ params, searchParams }: Props)
         <div className="cq-content">
           <section className="cq-card cq-message">
             <div className="cq-section-heading"><h2>Quotation details</h2><span>From ARAT</span></div>
-            {quote.subject && <h3>{quote.subject}</h3>}
-            {quote.body && <p>{quote.body}</p>}
+            {quote.subject && <h3>{displayText(quote.subject)}</h3>}
+            {quote.body && <p>{displayText(quote.body)}</p>}
           </section>
 
           <section className="cq-card cq-items">

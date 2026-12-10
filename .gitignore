@@ -11,3 +11,5 @@ supabase/.temp/
 ARAT*.png
 ARAT_FIXES.patch
 AUDIT.md
+
+/public/pdfjs/

@@ -12,3 +12,5 @@ Applied during this repair:
 For integration tests, execute tests/customer-quote-database.sql with tests/admin-recovery-database.sql inserted immediately before its final rollback statement. Both run against the actual schema inside one rolled-back transaction; no email transport is called. The tests require a pre-existing active customer/inquiry and admin context, and an elevated SQL connection for role simulation.
 
 Future migrations should be created with the Supabase CLI, reviewed and applied once. Refresh the recorded manifest from the remote ledger after applying; do not edit applied history to conceal drift.
+
+Run tests/notification-database.sql separately to verify own read markers and cross-user denial inside a rollback transaction.

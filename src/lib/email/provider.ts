@@ -1,80 +1,26 @@
 import 'server-only';
+import {getSmtpEmailProvider} from './smtp-provider';
+import {createHash} from 'node:crypto';
+import {createSupabaseAdminClient} from '@/lib/supabase/admin';
+import {dispatchEmailOnce,type DispatchStore,type EmailDispatch} from './dispatch';
+import type {EmailProvider,SendEmailInput,SendEmailResult} from './types';
+import {ToolError} from '@/lib/errors';
 
-import nodemailer from 'nodemailer';
-import { createHash } from 'node:crypto';
-import { dispatchEmailOnce, type DispatchStore, type EmailDispatch } from './dispatch';
-import { createSupabaseAdminClient } from '@/lib/supabase/admin';
-import { ToolError } from '@/lib/errors';
-import type { EmailAttachment, EmailProvider, SendEmailInput, SendEmailResult } from './types';
-
-async function resolveAttachments(attachments: EmailAttachment[] = []) {
-  if (!attachments.length) return [];
-
-  const supabase = createSupabaseAdminClient();
-  const resolved: Array<{
-    filename: string;
-    content: Buffer;
-    contentType: string;
-  }> = [];
-
-  for (const attachment of attachments) {
-    const { data, error } = await supabase.storage
-      .from('supplier-email-attachments')
-      .download(attachment.storagePath);
-
-    if (error || !data) {
-      throw new ToolError('NOT_FOUND', `Email attachment could not be loaded: ${attachment.fileName}`);
-    }
-
-    resolved.push({
-      filename: attachment.fileName,
-      content: Buffer.from(await data.arrayBuffer()),
-      contentType: attachment.mimeType,
-    });
+class ResendEmailProvider implements EmailProvider {
+ async send(input:SendEmailInput):Promise<SendEmailResult> {
+  const apiKey=process.env.RESEND_API_KEY;
+  if(!apiKey)throw new ToolError('TRANSIENT','Email sending is not configured for this environment.');
+  if(!input.idempotencyKey?.trim())throw new ToolError('VALIDATION','A durable email key is required');
+  const db=createSupabaseAdminClient();
+  const attachments=[];
+  for(const item of input.attachments??[]){
+   const {data,error}=await db.storage.from('supplier-email-attachments').download(item.storagePath);
+   if(error||!data)throw new ToolError('NOT_FOUND','Email attachment could not be loaded');
+   attachments.push({filename:item.fileName,content:Buffer.from(await data.arrayBuffer()).toString('base64')});
   }
-
-  return resolved;
-}
-
-class SmtpEmailProvider implements EmailProvider {
-  async send(input: SendEmailInput): Promise<SendEmailResult> {
-    const host = process.env.SMTP_HOST;
-    const port = Number(process.env.SMTP_PORT ?? 465);
-    const secure = (process.env.SMTP_SECURE ?? 'true').toLowerCase() === 'true';
-    const user = process.env.SMTP_USER;
-    const password = process.env.SMTP_PASSWORD;
-
-    if (!host || !user || !password) {
-      throw new ToolError(
-        'TRANSIENT',
-        'SMTP_HOST, SMTP_USER and SMTP_PASSWORD are required',
-      );
-    }
-
-    const transport = nodemailer.createTransport({
-      host,
-      port,
-      secure,
-      auth: { user, pass: password },
-      connectionTimeout: 15_000,
-      greetingTimeout: 15_000,
-      socketTimeout: 60_000,
-    });
-
-    const attachments = await resolveAttachments(input.attachments);
-
-    if (!input.idempotencyKey?.trim()) throw new ToolError('VALIDATION', 'A durable email key is required');
-    const db = createSupabaseAdminClient();
-    const from = input.from || process.env.SMTP_FROM || user;
-    const payloadHash = createHash('sha256').update(JSON.stringify({
-      from, to: input.to, subject: input.subject, html: input.html, text: input.text ?? null,
-      attachments: attachments.map(attachment => ({
-        filename: attachment.filename, contentType: attachment.contentType,
-        hash: createHash('sha256').update(attachment.content).digest('hex'),
-      })),
-    })).digest('hex');
-    const senderDomain = from.match(/@([a-z0-9.-]+)(?:>|$)/i)?.[1] ?? 'arat.invalid';
-    const messageId = `<arat-${createHash('sha256').update(input.idempotencyKey).digest('hex')}@${senderDomain}>`;
+  const body={from:input.from,to:input.to,subject:input.subject,html:input.html,...(input.text?{text:input.text}:{}),...(attachments.length?{attachments}:{})};
+  const payloadHash=createHash('sha256').update(JSON.stringify(body)).digest('hex');
+  const messageId='<arat-'+createHash('sha256').update(input.idempotencyKey).digest('hex')+'@arat.invalid>';
     const store: DispatchStore = {
       async reserve(reservation) {
         const { data, error } = await db.from('email_dispatches').insert(reservation).select('*').single();
@@ -108,32 +54,20 @@ class SmtpEmailProvider implements EmailProvider {
         if (alertError) throw new Error('Could not record delivery alert');
       },
     };
-    try {
-      return await dispatchEmailOnce({
-        idempotency_key: input.idempotencyKey, payload_hash: payloadHash,
-        inquiry_id: input.inquiryId ?? null, subject: input.subject, recipients: input.to, message_id: messageId,
-      }, store, async () => {
-        const result = await transport.sendMail({
-          messageId, from, to: input.to, subject: input.subject,
-          html: input.html, text: input.text, attachments,
-          headers: { 'X-ARAT-Idempotency-Key': input.idempotencyKey },
-        });
 
-        if (result.rejected?.length || !result.accepted?.length) throw new Error('Not all recipients were accepted');
-        return {
-          providerMessageId: result.messageId,
-          threadId: result.messageId,
-          sentAt: new Date().toISOString(),
-        };
-      });
-    } catch (error) {
-      throw new ToolError('CONFLICT', error instanceof Error ? error.message : 'Email delivery needs review');
-    } finally {
-      transport.close();
-    }
-  }
+  try {
+   return await dispatchEmailOnce({idempotency_key:input.idempotencyKey,payload_hash:payloadHash,inquiry_id:input.inquiryId??null,subject:input.subject,recipients:input.to,message_id:messageId},store,async()=>{
+    const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json','Idempotency-Key':input.idempotencyKey},body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(30000)});
+    const payload=await response.json().catch(()=>({})) as {id?:string};
+    if(!response.ok||!payload.id)throw new Error('Email provider did not confirm delivery');
+    return {providerMessageId:payload.id,sentAt:new Date().toISOString()};
+   });
+  }catch(error){throw new ToolError('CONFLICT',error instanceof Error?error.message:'Email delivery needs review');}
+ }
 }
-
-export function getEmailProvider(): EmailProvider {
-  return new SmtpEmailProvider();
+export function getEmailProvider():EmailProvider {
+ const provider=process.env.EMAIL_PROVIDER?.trim() || 'smtp';
+ if(provider==='smtp')return getSmtpEmailProvider();
+ if(provider!=='resend')throw new ToolError('VALIDATION',`Unsupported email provider: ${provider}`);
+ return new ResendEmailProvider();
 }

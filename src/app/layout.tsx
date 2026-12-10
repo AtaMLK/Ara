@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
 import './globals.css';
 import Link from 'next/link';
+import PageBackButton from '@/components/PageBackButton';
+import AdminAttention from '@/components/AdminAttention';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import SignOutButton from '@/components/SignOutButton';
 import ThemeToggle from '@/components/ThemeToggle';
 
-const links=[['/','Dashboard'],['/inquiries','Inquiries'],['/suppliers','Suppliers'],['/rfqs','RFQs'],['/quotes','Quotes'],['/quotes/revisions','Quote Revisions'],['/customers','Customers'],['/notifications','Notifications'],['/settings','Settings']];
+const links=[['/','Dashboard'],['/inquiries','Inquiries'],['/suppliers','Suppliers'],['/rfqs','RFQs'],['/quotes','Quotes'],['/quotes/revisions','Quote Revisions'],['/customers','Customers'],['/notifications','Notifications'],['/processing','Processing'],['/settings','Settings']];
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const supabase = await createSupabaseServerClient();
@@ -27,7 +29,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <div className="sidebar-footer"><ThemeToggle /><SignOutButton /></div>
             </details>
             <aside className="sidebar"><div className="brand-row"><div><div className="brand">ARAT</div><div className="eyebrow">ADMIN</div></div></div><nav className="nav">{links.map(([href,label])=><Link key={href} href={href}>{label}</Link>)}</nav><div className="sidebar-footer"><ThemeToggle /><SignOutButton /></div></aside>
-            <main className="main">{children}</main>
+            <main className="main"><AdminAttention /><PageBackButton />{children}</main>
           </div>
         ) : children}
       </body>
