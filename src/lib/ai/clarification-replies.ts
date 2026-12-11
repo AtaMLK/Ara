@@ -2,7 +2,8 @@ import 'server-only';
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { ToolError } from '@/lib/errors';
-import { continueInquiryWorkflow } from './workflow';
+import { after } from 'next/server';
+import { continueInquiryWorkflow, processQueuedWorkflow } from './workflow';
 
 function stripHtml(value: string) {
   return value
@@ -62,7 +63,6 @@ export async function applyCustomerClarificationAnswer(input: {
   if (!clarification.requirement_id) throw new ToolError('VALIDATION', 'Clarification is not linked to a requirement');
 
   if (clarification.status === 'answered') {
-    await continueInquiryWorkflow(input.inquiryId);
     return { ok: true, duplicate: true, requirementId: clarification.requirement_id };
   }
 
@@ -224,7 +224,21 @@ export async function applyCustomerClarificationAnswer(input: {
     },
   });
 
-  await continueInquiryWorkflow(input.inquiryId);
+  after(async () => {
+    try {
+      await continueInquiryWorkflow(input.inquiryId);
+      await processQueuedWorkflow(5, input.inquiryId);
+    } catch (error) {
+      console.error('Clarification workflow failed', input.inquiryId, error);
+      await supabase.from('ai_alerts').insert({
+        inquiry_id: input.inquiryId,
+        agent_id: 'orchestrator',
+        alert_type: 'CLARIFICATION_WORKFLOW_FAILED',
+        message: 'Customer reply saved. Automatic processing failed; review the workflow in Processing.',
+        priority: 'urgent',
+      });
+    }
+  });
 
   return { ok: true, duplicate: false, requirementId: appliedRequirementId };
 }

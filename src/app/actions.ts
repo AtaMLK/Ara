@@ -518,11 +518,15 @@ export async function continueInquiryWorkflowAction(inquiryId: string) {
     const parsed = idSchema.parse(inquiryId);
     await requireAdmin();
     const result = await continueInquiryWorkflow(parsed);
+    const worker = await processQueuedWorkflow(5, parsed);
+    const failedStage = worker.results.find((stage) => stage.error);
+    if (failedStage) throw new Error('Workflow processing failed. Check the execution details.');
     revalidatePath('/inquiries');
     revalidatePath(`/inquiries/${parsed}`);
-    return { ok: true, outcome: result.outcome };
+    return { ok: true as const, outcome: result.outcome };
   } catch (error) {
-    fail(error);
+    console.error('Continue inquiry workflow failed', inquiryId, error);
+    return { ok: false as const, error: 'Workflow processing failed. Check the execution details.' };
   }
 }
 
