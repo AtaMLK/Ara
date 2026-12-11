@@ -19,7 +19,7 @@ export default async function InquiryDetailPage({params}:{params:Promise<{id:str
   supabase.from('customer_quotes').select('id,reference,display_reference,status,currency').eq('inquiry_id',id).order('created_at',{ascending:false}),
   supabase.from('ai_executions').select('task_key,status,output_ref,error_message').eq('inquiry_id',id).order('created_at',{ascending:false}).limit(20),
   supabase.from('supplier_candidates').select('id',{count:'exact',head:true}).eq('inquiry_id',id),
-  supabase.from('clarifications').select('question,status').eq('inquiry_id',id).in('status',['draft','pending_approval','sent']).order('created_at',{ascending:false}).limit(1),
+  supabase.from('clarifications').select('question,status,sent_at').eq('inquiry_id',id).in('status',['draft','pending_approval','sent']).order('created_at',{ascending:false}).limit(1),
  ]);
  if(request.error||!request.data)notFound();
  if(requirements.error||files.error||quotes.error)throw new Error('Could not load request details.');
@@ -54,6 +54,7 @@ export default async function InquiryDetailPage({params}:{params:Promise<{id:str
    {!workflowUnavailable&&<p className="muted">{researchCount!==null?`${researchCount} web results · `:''}{candidates.count??0} supplier candidates.</p>}
    {noCandidates&&<p>No supplier candidate was supported by the available research.</p>}
    {latest?.status!=='succeeded'&&latest?.error_message&&<p className="muted">{displayText(latest.error_message.slice(0,240))}</p>}
+   {question?.status==='sent'&&question.sent_at&&<p role="status"><strong>Email sent to customer</strong> · {new Date(question.sent_at).toLocaleDateString('en-GB',{timeZone:'Europe/Istanbul'})} · Awaiting reply</p>}
    {question&&<p><strong>Customer clarification</strong> {displayText(question.question)}</p>}
    <p>{nextAction}</p>
   </section>

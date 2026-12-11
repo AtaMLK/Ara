@@ -15,7 +15,7 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
   status: string;
   executions: Array<{ id: string; task_key: string; agent_id: string; status: string; attempt_count: number; error_code: string | null; error_message: string | null; created_at: string }>;
   alerts: Array<{ id: string; alert_type: string; message: string; priority: string; created_at: string }>;
-  clarifications: Array<{ id: string; requirement_id: string | null; question: string; status: string; created_at: string }>;
+  clarifications: Array<{ id: string; requirement_id: string | null; question: string; status: string; created_at: string; sent_at?: string | null; answered_at?: string | null; reminder_at?: string | null; can_remind?: boolean }>;
   researchCases: Array<{ id: string; status: string; created_at: string }>;
 }) {
   const router=useRouter();
@@ -43,11 +43,11 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
     }
   }
 
-  async function sendClarification(id: string) {
+  async function sendClarification(id: string, reminder = false) {
     setBusy(true);
     setError('');
     try {
-      await sendClarificationAction({ inquiryId, clarificationId: id });
+      await sendClarificationAction({ inquiryId, clarificationId: id, reminder });
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Send failed');
@@ -102,6 +102,12 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
         <div className="list">
           {clarifications.slice(0, 5).map((item) => <div className="list-item" key={item.id}>
             <div><strong>{label(item.status)}</strong><div className="muted">{item.question}</div></div>{item.status === 'draft' && <button className="inline-button" onClick={() => approveClarification(item.id)} disabled={busy}>Approve</button>}
+            {item.status === 'sent' && item.sent_at && !item.answered_at && <div role="status" className="muted">
+              Email sent to customer on {new Date(item.sent_at).toLocaleDateString('en-GB', {timeZone:'Europe/Istanbul'})}. Awaiting reply.
+              {item.reminder_at ? <div>Reminder sent.</div>
+                : item.can_remind ? <div><button className="inline-button" onClick={() => sendClarification(item.id, true)} disabled={busy}>Send reminder email</button></div>
+                : <div>Reminder available 3 days after sending.</div>}
+            </div>}
             {item.status === 'pending_approval' && <button className="inline-button" onClick={() => sendClarification(item.id)} disabled={busy}>Send to customer</button>}
           </div>)}
         </div>

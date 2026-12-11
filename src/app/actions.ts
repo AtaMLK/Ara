@@ -682,24 +682,29 @@ export async function approveClarificationAction(input: { inquiryId: string; cla
   }
 }
 
-export async function sendClarificationAction(input: { inquiryId: string; clarificationId: string }) {
+export async function sendClarificationAction(input: { inquiryId: string; clarificationId: string; reminder?: boolean }) {
   try {
     const parsed = z.object({
       inquiryId: idSchema,
       clarificationId: idSchema,
+      reminder: z.boolean().default(false),
     }).parse(input);
     const { supabase, user } = await requireAdmin();
 
     const { data: clarification, error: readError } = await supabase
       .from('clarifications')
-      .select('id,requirement_id,question,status')
+      .select('id,requirement_id,question,status,sent_at,answered_at')
       .eq('id', parsed.clarificationId)
       .eq('inquiry_id', parsed.inquiryId)
       .single();
 
     if (readError || !clarification) throw new ToolError('NOT_FOUND', 'Clarification not found');
     if (!clarification.requirement_id) throw new ToolError('VALIDATION', 'Clarification is not linked to a requirement');
-    if (clarification.status !== 'pending_approval') {
+    if (parsed.reminder && (clarification.status !== 'sent' || clarification.answered_at ||
+      !clarification.sent_at || Date.now() - Date.parse(clarification.sent_at) < 3 * 24 * 60 * 60 * 1000)) {
+      throw new ToolError('CONFLICT', 'A reminder is available after three days without a reply.');
+    }
+    if (!parsed.reminder && clarification.status !== 'pending_approval') {
       throw new ToolError('CONFLICT', 'Only approved clarifications can be sent');
     }
 
@@ -733,17 +738,18 @@ export async function sendClarificationAction(input: { inquiryId: string; clarif
       .replaceAll('"', '&quot;')
       .replaceAll("'", '&#039;');
 
-    const { data: previousSend } = await supabase
+    const { data: previousSend, error: historyError } = await supabase
       .from('communications')
       .select('id,provider_message_id')
       .eq('inquiry_id', inquiry.id)
       .eq('customer_id', customer.id)
       .eq('direction', 'outgoing')
       .eq('channel', 'email')
-      .contains('metadata', { type: 'clarification', clarification_id: clarification.id })
+      .contains('metadata', { type: 'clarification', clarification_id: clarification.id, ...(parsed.reminder ? { reminder: true } : {}) })
       .limit(1)
       .maybeSingle();
 
+    if (historyError) throw new ToolError('TRANSIENT', 'Could not check clarification email history.');
     if (previousSend?.provider_message_id) {
       throw new ToolError('CONFLICT', 'This clarification email has already been sent');
     }
@@ -768,7 +774,7 @@ export async function sendClarificationAction(input: { inquiryId: string; clarif
         <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border:1px solid #e1e6eb;border-radius:12px;text-align:left">
           <tr><td style="padding:24px">
-            <h1 style="margin:0 0 16px;font-size:22px;line-height:1.3">Quick clarification on your request</h1>
+            <h1 style="margin:0 0 16px;font-size:22px;line-height:1.3">${parsed.reminder ? 'Reminder about your request' : 'Quick clarification on your request'}</h1>
             <p>Hello ${escapeHtml(customerName)},</p>
             <p>${escapeHtml(summary)}</p>
             <p>${instruction}</p>
@@ -802,7 +808,7 @@ Request reference: ${inquiry.reference}`;
       subject,
       html,
       text,
-      idempotencyKey: `clarification-${clarification.id}`,
+      idempotencyKey: `clarification-${clarification.id}${parsed.reminder ? '-reminder' : ''}`,
       inquiryId: parsed.inquiryId,
     });
 
@@ -824,6 +830,7 @@ Request reference: ${inquiry.reference}`;
       metadata: {
         type: 'clarification',
         clarification_id: clarification.id,
+        ...(parsed.reminder ? { reminder: true } : {}),
       },
     });
 
@@ -836,6 +843,11 @@ Request reference: ${inquiry.reference}`;
         priority: 'urgent',
       });
       throw new ToolError('CONFLICT', 'Email was sent, but could not be recorded. Check the inquiry before retrying.');
+    }
+
+    if (parsed.reminder) {
+      revalidatePath('/processing');
+      return { ok: true, providerMessageId: result.providerMessageId };
     }
 
     const { data, error } = await adminSupabase
