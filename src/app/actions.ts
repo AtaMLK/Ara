@@ -1079,7 +1079,8 @@ export async function updateRfqDraftAction(input: { id: string; subject: string;
       id: idSchema, subject: z.string().trim().min(1).max(240).regex(/^[^\r\n]+$/),
       body: z.string().trim().min(1).max(30000), originalSubject: z.string(), originalBody: z.string(),
     }).parse(input);
-    const { supabase } = await requireAdmin();
+    await requireAdmin();
+    const supabase = createSupabaseAdminClient();
     const token = values.originalSubject.match(/\bARAT-[0-9A-F]{10}\b/i)?.[0];
     const subject = token && !values.subject.includes(token) ? values.subject + ' — ' + token : values.subject;
     const { data, error } = await supabase.from('rfqs')
@@ -1101,7 +1102,8 @@ export async function updateRfqDraftAction(input: { id: string; subject: string;
 export async function setSupplierVerificationAction(input: { inquiryId: string; candidateId: string; verified: boolean }) {
   try {
     const values = z.object({ inquiryId: idSchema, candidateId: idSchema, verified: z.boolean() }).parse(input);
-    const { supabase, user } = await requireAdmin();
+    const { user } = await requireAdmin();
+    const supabase = createSupabaseAdminClient();
     const { data: candidate, error: candidateError } = await supabase.from('supplier_candidates')
       .select('supplier_id').eq('id', values.candidateId).eq('inquiry_id', values.inquiryId)
       .in('status', ['proposed', 'finalized']).single();
@@ -1135,7 +1137,8 @@ export async function setSupplierVerificationAction(input: { inquiryId: string; 
 export async function approveRfqAction(rfqId: string) {
   try {
     const parsed = idSchema.parse(rfqId);
-    const { supabase, user } = await requireAdmin();
+    const { user } = await requireAdmin();
+    const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase.from('rfqs')
       .update({ status: 'approved', approved_by: user.id, approved_at: new Date().toISOString() })
       .eq('id', parsed)
