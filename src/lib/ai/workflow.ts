@@ -2202,38 +2202,39 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           throw new ToolError('CONFLICT', supplierError?.message ?? 'Supplier identity could not be resolved');
         }
 
-        const { data: existingWebsite, error: websiteLookupError } = await supabase
+        const primaryWebsite = () => supabase
           .from('supplier_websites')
           .select('id')
           .eq('supplier_id', supplierId)
-          .eq('url', website)
+          .eq('is_primary', true)
           .maybeSingle();
 
-        if (websiteLookupError) throw new ToolError('TRANSIENT', websiteLookupError.message);
+        let { data: primary, error: primaryError } = await primaryWebsite();
+        if (primaryError) throw new ToolError('TRANSIENT', primaryError.message);
 
-        let websiteId = existingWebsite?.id ?? null;
-        if (!websiteId) {
-          const { data: createdWebsite, error: websiteError } = await supabase
+        if (!primary) {
+          const created = await supabase
             .from('supplier_websites')
-            .insert({
-              supplier_id: supplierId,
-              url: website,
-              is_primary: true,
-            })
+            .insert({ supplier_id: supplierId, url: website, is_primary: true })
             .select('id')
             .single();
 
-          if (websiteError || !createdWebsite) {
-            throw new ToolError('CONFLICT', websiteError?.message ?? 'Failed to create supplier website');
+          if (created.error?.code === '23505') {
+            // Another execution can assign the primary website after our lookup.
+            const concurrent = await primaryWebsite();
+            if (concurrent.error) throw new ToolError('TRANSIENT', concurrent.error.message);
+            primary = concurrent.data;
+          } else {
+            primary = created.data;
           }
 
-          websiteId = createdWebsite.id;
+          if (!primary) throw new ToolError('CONFLICT', created.error?.message ?? 'Failed to create supplier website');
         }
 
-        await supabase
+        const { error: supplierUpdateError } = await supabase
           .from('suppliers')
           .update({
-            primary_website_id: websiteId,
+            primary_website_id: primary.id,
             description: [
               result.finding?.slice(0, 1600) || '',
               aiCandidate.evidence.join(' ').slice(0, 400),
@@ -2241,6 +2242,8 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
             ...(country ? { primary_country: country } : {}),
           })
           .eq('id', supplierId);
+
+        if (supplierUpdateError) throw new ToolError('CONFLICT', supplierUpdateError.message);
 
         // Before a supplier can be used for RFQ, research its real contact channels.
         // Search specifically for the supplier's own domain and let the AI extract only
