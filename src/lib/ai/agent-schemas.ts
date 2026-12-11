@@ -214,7 +214,7 @@ export const supplierContactResearchOutputSchema = z.object({
     country: z.string().optional(),
     professionalProfile: z.string().url().optional(),
     evidence: z.array(z.string()).default([]),
-  })),
+  })).default([]),
   emails: z.array(z.object({
     email: z.string().email(),
     evidence: z.string().min(1),

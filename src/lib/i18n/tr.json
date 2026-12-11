@@ -787,5 +787,9 @@
   "The workflow is currently running.": "İş akışı çalışıyor.",
   "Open Processing to review available actions.": "Yapılabilecek işlemler için İşleniyor sayfasını açın.",
   "Research provider returned HTTP 403: Unauthorized.": "Araştırma hizmeti erişimi reddetti (HTTP 403).",
-  "Customer reply saved. Automatic processing failed; review the workflow in Processing.": "Müşteri yanıtı kaydedildi. Otomatik işleme başarısız oldu. İşleniyor sayfasından iş akışını inceleyin."
+  "Customer reply saved. Automatic processing failed; review the workflow in Processing.": "Müşteri yanıtı kaydedildi. Otomatik işleme başarısız oldu. İşleniyor sayfasından iş akışını inceleyin.",
+  "Saved part-number results": "Kaydedilen parça numarası sonuçları",
+  "Supplier candidates": "Tedarikçi adayları",
+  "No Supplier Candidates": "Tedarikçi adayı bulunamadı",
+  "Supplier discovery found no supplier candidate supported by the current research evidence. No RFQ was queued.": "Mevcut araştırma sonuçlarıyla tedarikçi adayı kaydedilemedi. Fiyat talebi hazırlanmadı."
 }

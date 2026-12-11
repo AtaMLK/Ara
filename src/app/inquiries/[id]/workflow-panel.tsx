@@ -11,13 +11,15 @@ function label(value: string) {
   return value.replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifications, researchCases }: {
+export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifications, researchCases, candidates = [], savedResults = [] }: {
   inquiryId: string;
   status: string;
   executions: Array<{ id: string; task_key: string; agent_id: string; status: string; attempt_count: number; error_code: string | null; error_message: string | null; created_at: string }>;
   alerts: Array<{ id: string; alert_type: string; message: string; priority: string; created_at: string }>;
   clarifications: Array<{ id: string; requirement_id: string | null; question: string; answer?: string | null; status: string; created_at: string; sent_at?: string | null; answered_at?: string | null; reminder_at?: string | null; can_remind?: boolean }>;
-  researchCases: Array<{ id: string; status: string; created_at: string }>;
+  researchCases: Array<{ id: string; status: string; created_at: string; completed_at?: string | null }>;
+  candidates?: Array<{ id: string; proposed_name: string; proposed_website: string | null; status: string }>;
+  savedResults?: Array<{ url: string; name: string }>;
 }) {
   const router=useRouter();
   const [busy, setBusy] = useState(false);
@@ -95,7 +97,7 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
           {latestExecution ? <>
             <div><T>{label(latestExecution.agent_id)}</T> · <T>{label(latestExecution.status)}</T></div>
             <div className="muted"><T>Attempts</T> · {latestExecution.attempt_count}</div>
-            {latestExecution.error_message && <div className="muted"><T>{displayText(latestExecution.error_message)}</T></div>}
+            {latestExecution.status !== 'succeeded' && latestExecution.error_message && <div className="muted"><T>{displayText(latestExecution.error_message)}</T></div>}
           </> : <div className="muted"><T>No workflow execution yet.</T></div>}
         </div>
       </div>
@@ -120,15 +122,17 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
 
       {researchCases.length > 0 && <div className="detail-card">
         <strong><T>Research</T></strong>
-        <div className="muted"><T>Latest case</T> · <T>{label(researchCases[0].status)}</T></div>
+        <div className="muted"><T>Latest case</T> · <T>{label(researchCases[0].status)}</T> · <DateText value={researchCases[0].completed_at ?? researchCases[0].created_at} /></div>
+        {candidates.length > 0 && <><strong><T>Supplier candidates</T></strong><ul>{candidates.map(item => <li key={item.id}>{item.proposed_name} · <T>{label(item.status)}</T></li>)}</ul></>}
+        {savedResults.length > 0 && <><strong><T>Saved part-number results</T></strong><ul>{savedResults.map(item => <li key={item.url}><a href={item.url} target="_blank" rel="noreferrer">{item.name}</a></li>)}</ul></>}
       </div>}
 
       {alerts.length > 0 && <div className="detail-card">
         <strong><T>Open AI Alerts</T></strong>
         <div className="list">
           {alerts.map((alert) => <div className="list-item" key={alert.id}>
-            <div><strong>{label(alert.alert_type)}</strong><div className="muted"><T>{alert.message}</T></div></div>
-            <span className="badge"><T>{label(alert.priority)}</T></span>
+            <div><strong><T>{label(alert.alert_type)}</T></strong><div className="muted"><T>{alert.message}</T></div></div>
+            <span className="muted"><DateText value={alert.created_at} /> · <T>{label(alert.priority)}</T></span>
           </div>)}
         </div>
       </div>}
