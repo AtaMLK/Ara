@@ -6,9 +6,9 @@ export function isAryaCatalog(value: string | null | undefined) {
   }
 }
 
-export function supplierPriority(country: string | null | undefined, website: string | null | undefined) {
+export function supplierPriority(country: unknown, website: string | null | undefined) {
   if (isAryaCatalog(website)) return 0;
-  return /^(turkey|türkiye|turkiye|turkish|tr)$/i.test(country?.trim() ?? '') ? 1 : 2;
+  return /^(turkey|türkiye|turkiye|turkish|tr)$/i.test(typeof country === 'string' ? country.trim() : '') ? 1 : 2;
 }
 
 export function preferredSuppliers<T extends {
