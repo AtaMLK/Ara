@@ -748,7 +748,7 @@ export async function sendClarificationAction(input: { inquiryId: string; clarif
       throw new ToolError('CONFLICT', 'This clarification email has already been sent');
     }
 
-    const inquiryUrl = `${appUrl.replace(/\/$/, '')}/customer/inquiries/${inquiry.id}`;
+    const inquiryUrl = `${appUrl.replace(/\/$/, '')}/customer/inquiries/${inquiry.id}#clarifications`;
     const subject = `ARAT needs more information — ${inquiry.reference} — ${clarification.id.slice(0, 8)}`;
     const safeQuestion = clarification.question
       .replaceAll('&', '&amp;')
@@ -762,25 +762,31 @@ export async function sendClarificationAction(input: { inquiryId: string; clarif
   <body style="font-family:Arial,sans-serif;line-height:1.6;color:#111827">
     <h2>More information is required</h2>
     <p>Hello ${safeCustomerName},</p>
-    <p>We need one clarification before we can continue processing your procurement request.</p>
+    <p>Thank you for your procurement request. Could you please help us with the information below so we can continue?</p>
     <div style="padding:16px;border:1px solid #e5e7eb;border-radius:8px;margin:20px 0">
       <strong>${safeQuestion}</strong>
     </div>
-    <p><strong>You can reply directly to this email with your answer, or use the button below.</strong></p>
-    <p><a href="${inquiryUrl}" style="display:inline-block;padding:10px 16px;background:#111827;color:white;text-decoration:none;border-radius:6px">Open request and answer</a></p>
+    <p><strong>Please sign in to ARAT using the link below to view the question and submit your answer in your request.</strong></p>
+    <p><a href="${inquiryUrl}" style="display:inline-block;padding:10px 16px;background:#111827;color:white;text-decoration:none;border-radius:6px">Sign in and answer in ARAT</a></p>
+    <p>Thank you for your help.<br>Kind regards,<br>ARAT Procurement Team</p>
     <p style="color:#6b7280;font-size:13px">Request reference: ${inquiry.reference}</p>
   </body>
 </html>`;
 
-    const text = `Hello ${safeCustomerName},
+    const text = `Hello ${customerName},
 
-We need one clarification before we can continue processing your procurement request.
+Thank you for your procurement request. Could you please help us with the information below so we can continue?
 
 Question:
 ${clarification.question}
 
-You can reply directly to this email with your answer, or open your request here:
+Please sign in to ARAT using the link below to view the question and submit your answer in your request.
 ${inquiryUrl}
+
+Thank you for your help.
+
+Kind regards,
+ARAT Procurement Team
 
 Request reference: ${inquiry.reference}`;
 

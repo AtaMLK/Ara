@@ -57,7 +57,12 @@ export default function LoginPage() {
         return;
       }
 
-      window.location.assign(roleResult.destination);
+      const next = new URLSearchParams(window.location.search).get('next');
+      const customerInquiryPath = /^\/customer\/inquiries\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:#clarifications)?$/i;
+      const destination = roleResult.destination === '/customer' && next && customerInquiryPath.test(next)
+        ? next
+        : roleResult.destination;
+      window.location.assign(destination);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Sign in failed. Please try again.');
     } finally {

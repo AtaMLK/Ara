@@ -1,5 +1,5 @@
 import { oneRelated } from '@/lib/data/relations';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { requireCustomerInquiryAccess } from '@/lib/ai/guards';
 import AnswerClarificationForm from './answer-form';
@@ -13,7 +13,12 @@ type Props = { params: Promise<{ id: string }> };
 
 export default async function CustomerInquiryPage({ params }: Props) {
   const { id } = await params;
-  const { supabase } = await requireCustomerInquiryAccess(id);
+  const { supabase } = await requireCustomerInquiryAccess(id).catch((error: unknown) => {
+    if (error instanceof Error && error.message === 'Authentication required') {
+      redirect(`/login?next=${encodeURIComponent(`/customer/inquiries/${id}#clarifications`)}`);
+    }
+    throw error;
+  });
 
   const [inquiryResult, requirementsResult, clarificationsResult, filesResult, timelineResult] = await Promise.all([
     supabase.from('inquiries').select('id,reference,title,description,original_customer_text,status,created_at,current_version,updated_at,customers(name,company_name)').eq('id', id).single(),
@@ -25,6 +30,8 @@ export default async function CustomerInquiryPage({ params }: Props) {
 
   if (inquiryResult.error || !inquiryResult.data) notFound();
 
+  const customer = oneRelated(inquiryResult.data.customers);
+  const customerName = customer?.company_name || customer?.name;
   const clarifications = (clarificationsResult.data ?? []).filter((item) => item.status === 'sent');
   const visibleRequirements = (requirementsResult.data ?? []).filter((item) => {
     const value = String(item.value ?? '').trim();
@@ -139,7 +146,7 @@ export default async function CustomerInquiryPage({ params }: Props) {
         </div>
       </section>
 
-      <section className="section">
+      <section className="section" id="clarifications">
         <div className="section-head"><h2>Action required</h2></div>
         {clarifications.length === 0 ? (
           <div className="empty">There are no questions waiting for your answer.</div>
@@ -147,7 +154,11 @@ export default async function CustomerInquiryPage({ params }: Props) {
           clarifications.map((item) => (
             <div className="detail-card" key={item.id}>
               <div className="eyebrow">CLARIFICATION</div>
-              <h3>{item.question}</h3>
+              <h3>More information needed</h3>
+              <p>{customerName ? `Hello ${customerName},` : 'Hello,'}</p>
+              <p>Thank you for your procurement request. Could you please help us with the information below so we can continue?</p>
+              <p className="detail-text">{item.question}</p>
+              <p>Thank you for your help.<br />Kind regards,<br />ARAT Procurement Team</p>
               <AnswerClarificationForm inquiryId={id} clarificationId={item.id} />
             </div>
           ))
