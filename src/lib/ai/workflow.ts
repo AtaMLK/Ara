@@ -659,12 +659,15 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
         .from('requirements')
         .select('id,type,value,status,admin_edited,current_version,source,source_ref')
         .eq('inquiry_id', inquiryId)
-        .in('status', ['open', 'clarification_required'])
+        .in('status', ['open', 'clarification_required', 'confirmed'])
         .order('created_at', { ascending: true });
 
       if (requirementsError) throw new ToolError('TRANSIENT', requirementsError.message);
 
-      const activeRequirements = (requirements ?? []).filter((item) => !item.admin_edited);
+      const activeRequirements = (requirements ?? []).filter((item) => !item.admin_edited && item.status !== 'confirmed');
+      const quantityContext = (requirements ?? [])
+        .filter((item) => item.type === 'quantity')
+        .map(({ value, source_ref }) => ({ value, source_ref }));
 
       if (activeRequirements.length === 0) {
         await setInquiryStatus(inquiryId, 'researching');
@@ -754,6 +757,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           original_customer_text: sourceContext.original_customer_text ?? '',
           document_evidence: evidenceContext,
           internal_catalog_matches: catalogMatches,
+          quantities_by_source_item: quantityContext,
           requirements: unresolvedForAI.map((item) => ({
             id: item.id,
             type: item.type,
@@ -773,6 +777,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
             'Use all available evidence already represented in the requirements, including evidence extracted from PDFs, spreadsheets, and images.',
             'Ask clarification only when missing, conflicting, or materially ambiguous information could change the requested product, model, part number, quantity, specification, delivery, price, currency, terms, or supplier identity.',
             'Do not invent missing quantities or specifications. If a required quantity is genuinely absent, ask for it.',
+            'If you mention an existing quantity in a customer-facing question, reproduce its explicit unit for the same source item, such as 18 pcs, 5 kg, or 2 sets. Do not use a bare count before a product description when its unit is known. If the unit is unknown, omit the optional quantity or ask for the unit when necessary. Never infer or change a unit.',
             'Compare relevant internal catalog matches to the full requirement. A similar match or partial model number is only a candidate. Ignore unrelated matches. An empty catalog does not prove a product is unavailable.',
             'When a partial code or multiple credible catalog matches leave the model uncertain, send one combined question per affected product in this round. Ask for the full model or serial label, a label photo, or a datasheet, and in the same question offer the alternative of confirming only the product-specific technical fields that distinguish the likely models.',
             'Choose those fields from the requested product and catalog evidence. Use relay ratings only for relay products. For sensors, use the relevant distinguishing fields such as range, output, sensing technology, or connection only when material. Do not ask for details the customer already provided.',
@@ -801,9 +806,11 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
               type: item.type,
               value: item.value,
             })),
+            quantities_by_source_item: quantityContext,
             current_output: clarificationOutput,
             instructions: [
               'Repair the clarification decision without changing its meaning.',
+              'Preserve the recorded quantity and explicit unit for its source item whenever mentioned. Never guess a missing unit or use the unit of a different item.',
               'Every clarification question MUST be an object with a valid requirementId copied exactly from one of the supplied requirements.',
               'Never invent or alter a requirementId.',
               'If a question is not materially necessary, remove it rather than assigning an arbitrary requirement.',
