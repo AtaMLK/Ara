@@ -1,4 +1,3 @@
-import { isAryaCatalog, preferredSuppliers, supplierPriority } from '@/lib/ui/supplier-priority';
 import { matchesProductPage } from '@/lib/ui/part-number-match';
 import { supplierNameIssue } from '@/lib/suppliers/identity';
 import 'server-only';
@@ -1835,14 +1834,15 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
     if (stage === 'rfq') {
       const { data: candidates, error: candidateError } = await supabase
         .from('supplier_candidates')
-        .select('id,supplier_id,proposed_name,status,proposed_country,proposed_website')
+        .select('id,supplier_id,proposed_name,status')
         .eq('inquiry_id', inquiryId)
-        .in('status', ['finalized','proposed']);
+        .eq('status', 'finalized');
 
       if (candidateError) throw new ToolError('TRANSIENT', candidateError.message);
 
-      const eligible = (candidates ?? []).filter((candidate) => candidate.status === 'finalized' || isAryaCatalog(candidate.proposed_website));
-      const supplierIds = [...new Set(preferredSuppliers(eligible).flatMap((item) => item.supplier_id ? [item.supplier_id] : []))];
+      const supplierIds = (candidates ?? [])
+        .map((c) => c.supplier_id)
+        .filter((id): id is string => Boolean(id));
 
       if (!supplierIds.length) {
         await markExecutionSuccess(running.id, { blocked: true, reason: 'no_suppliers_available' });
@@ -2180,14 +2180,6 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
 
         selectedResults = results.filter((item) => discoveryCandidates.has(item.source_url));
       }
-
-      selectedResults = [...selectedResults].sort((left, right) => {
-        const priority = (result: typeof left) => supplierPriority(
-          discoveryCandidates.get(result.source_url)?.country ?? result.structured_data?.country,
-          result.source_url,
-        );
-        return priority(left) - priority(right);
-      });
 
       for (const result of selectedResults) {
         if (!result.source_url) continue;
@@ -2576,42 +2568,14 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           const identifier = model ? primaryQueries[index] : [brand, product].filter(Boolean).join(' ');
           return [identifier + ' distributor', identifier + ' manufacturer'];
         });
-        const catalogBatches = await Promise.all(primaryQueries.slice(0, 12).map((query) =>
-          provider.search({ inquiryId, query: 'site:aryaautomation.com ' + query, limit: 8 }),
-        ));
-        const catalogCoversAll = productItems.every(({ model }, index) =>
-          model && catalogBatches[index]?.some((result) => {
-            try {
-              const url = new URL(result.sourceUrl);
-              return isAryaCatalog(result.sourceUrl) && url.pathname.startsWith('/urunler/')
-                && matchesProductPage(url, result.structuredData?.title, [model]);
-            } catch {
-              return false;
-            }
-          }),
-        );
-        const domesticBatches = catalogCoversAll ? [] : await Promise.all(
-          primaryQueries.slice(0, 12).map((query) =>
-            provider.search({ inquiryId, query: query + ' Türkiye tedarikçi distribütör', limit: 8 }),
+        const catalogQueries = primaryQueries.map((query) => ['site:aryaautomation.com', query].join(' '));
+        const focusedQueries = [...new Set([...catalogQueries, ...primaryQueries, ...commercialQueries])].slice(0, 12);
+
+        const resultBatches = await Promise.all(
+          focusedQueries.map((supplierSearchQuery) =>
+            provider.search({ inquiryId, query: supplierSearchQuery, limit: 8 }),
           ),
         );
-        const domesticCoversAll = productItems.every(({ model }, index) =>
-          model && domesticBatches[index]?.some((result) => {
-            try {
-              const url = new URL(result.sourceUrl);
-              return supplierPriority(result.structuredData?.country, result.sourceUrl) <= 1
-                && !url.pathname.toLowerCase().endsWith('.pdf')
-                && matchesProductPage(url, result.structuredData?.title, [model]);
-            } catch {
-              return false;
-            }
-          }),
-        );
-        const internationalQueries = [...new Set([...primaryQueries, ...commercialQueries])].slice(0, 12);
-        const internationalBatches = catalogCoversAll || domesticCoversAll ? [] : await Promise.all(
-          internationalQueries.map((query) => provider.search({ inquiryId, query, limit: 8 })),
-        );
-        const resultBatches = [...catalogBatches, ...domesticBatches, ...internationalBatches];
 
         const resultMap = new Map<string, ResearchResult>();
         for (const batch of resultBatches) {
