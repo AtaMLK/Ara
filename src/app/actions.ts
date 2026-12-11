@@ -642,7 +642,8 @@ export async function finalizeSupplierCandidateAction(input: { inquiryId: string
 export async function approveClarificationAction(input: { inquiryId: string; clarificationId: string }) {
   try {
     const parsed = z.object({ inquiryId: idSchema, clarificationId: idSchema }).parse(input);
-    const { supabase, user } = await requireAdmin();
+    const { user } = await requireAdmin();
+    const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
       .from('clarifications')
       .update({ status: 'pending_approval', approved_by: user.id, approved_at: new Date().toISOString() })
@@ -650,9 +651,21 @@ export async function approveClarificationAction(input: { inquiryId: string; cla
       .eq('inquiry_id', parsed.inquiryId)
       .eq('status', 'draft')
       .select('id')
-      .single();
+      .maybeSingle();
 
-    if (error || !data) throw new ToolError('CONFLICT', 'Clarification is not in Draft state');
+    if (error) {
+      console.error('Clarification approval update failed', { code: error.code });
+      return { ok: false, error: 'Could not approve the clarification. Try again.' } as const;
+    }
+    if (!data) {
+      const { data: current } = await supabase.from('clarifications')
+        .select('status')
+        .eq('id', parsed.clarificationId)
+        .eq('inquiry_id', parsed.inquiryId)
+        .maybeSingle();
+      if (current?.status === 'pending_approval') return { ok: true } as const;
+      return { ok: false, error: 'Only a draft clarification can be approved.' } as const;
+    }
     await supabase.from('timeline_events').insert({
       inquiry_id: parsed.inquiryId,
       event_type: 'clarification_pending_approval',
@@ -661,8 +674,9 @@ export async function approveClarificationAction(input: { inquiryId: string; cla
       actor_user_id: user.id,
       metadata: { clarification_id: parsed.clarificationId },
     });
+    revalidatePath('/processing');
     revalidatePath(`/inquiries/${parsed.inquiryId}`);
-    return { ok: true };
+    return { ok: true } as const;
   } catch (error) {
     fail(error);
   }

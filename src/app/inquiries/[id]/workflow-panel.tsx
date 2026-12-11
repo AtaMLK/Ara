@@ -30,7 +30,11 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
     setBusy(true);
     setError('');
     try {
-      await approveClarificationAction({ inquiryId, clarificationId: id });
+      const result = await approveClarificationAction({ inquiryId, clarificationId: id });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Approval failed');
