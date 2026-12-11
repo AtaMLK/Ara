@@ -246,8 +246,9 @@ export async function findCustomerClarificationForEmail(input: {
   if (!customer) return { matched: false as const, reason: 'customer_not_found' as const };
 
   const normalizedSubject = input.subject.trim().replace(/^re:\s*/i, '');
-  const prefix = 'ARAT needs more information — ';
-  const reference = normalizedSubject.toLowerCase().startsWith(prefix.toLowerCase())
+  const prefix = ['ARAT needs more information — ', 'Quick clarification on your request — ']
+    .find((candidate) => normalizedSubject.toLowerCase().startsWith(candidate.toLowerCase()));
+  const reference = prefix
     ? normalizedSubject.slice(prefix.length).split(' — ')[0].trim()
     : null;
 
