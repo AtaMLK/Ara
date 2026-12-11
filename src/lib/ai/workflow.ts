@@ -1894,9 +1894,8 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           continue;
         }
 
-        const rfqToken = `ARAT-${crypto.randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`;
         const modelLabel = (requirements ?? []).filter((item) => item.type === 'model_part_number').map((item) => item.value).join(', ');
-        const subject = `Request for quotation${modelLabel ? ' — ' + modelLabel.slice(0, 100) : ''} — ${rfqToken}`;
+        const subject = `Request for quotation${modelLabel ? ' — ' + modelLabel.slice(0, 100) : ''}`;
         const body = [
           `Dear ${supplier.legal_name} team,`,
           '',

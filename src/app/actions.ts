@@ -1081,10 +1081,8 @@ export async function updateRfqDraftAction(input: { id: string; subject: string;
     }).parse(input);
     await requireAdmin();
     const supabase = createSupabaseAdminClient();
-    const token = values.originalSubject.match(/\bARAT-[0-9A-F]{10}\b/i)?.[0];
-    const subject = token && !values.subject.includes(token) ? values.subject + ' — ' + token : values.subject;
     const { data, error } = await supabase.from('rfqs')
-      .update({ subject, body: values.body })
+      .update({ subject: values.subject, body: values.body })
       .eq('id', values.id).in('status', ['draft', 'pending_approval'])
       .eq('subject', values.originalSubject).eq('body', values.originalBody)
       .select('inquiry_id').single();
