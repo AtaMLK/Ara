@@ -186,14 +186,16 @@ export async function getCustomerQuote(id: string) {
   };
 }
 
-export async function listNotifications() {
+export async function listNotifications(unreadOnly = false) {
   const { supabase, user } = await requireAdminPage();
-  const { data, error } = await supabase
+  let query = supabase
     .from('notifications')
     .select('id,category,priority,title,message,record_type,record_id,action_url,read_at,created_at')
     .eq('user_id', user.id)
     .order('created_at', { ascending: false })
     .limit(100);
+  if (unreadOnly) query = query.is('read_at', null);
+  const { data, error } = await query;
 
   if (error) throw error;
   const labels=await displayLabels(supabase,(data??[]).map(row=>row.title+' '+row.message));

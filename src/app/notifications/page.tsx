@@ -10,7 +10,7 @@ function label(value: string) {
 
 export default async function NotificationsPage({searchParams}:{searchParams:Promise<{view?:string;inquiry?:string}>}) {
   const {view,inquiry}=await searchParams;
-  const items = view==='alerts'||view==='tasks'?await listAttentionRecords(view,inquiry):await listNotifications();
+  const items = view==='alerts'||view==='tasks'?await listAttentionRecords(view,inquiry):await listNotifications(true);
 
   return (
     <>
