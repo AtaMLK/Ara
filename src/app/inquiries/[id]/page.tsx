@@ -1,3 +1,4 @@
+import { T } from '@/components/language';
 import InquiryFileActions from '@/components/InquiryFileActions';
 import Link from 'next/link';
 import {notFound} from 'next/navigation';
@@ -54,13 +55,13 @@ export default async function InquiryDetailPage({params}:{params:Promise<{id:str
    {!workflowUnavailable&&<p className="muted">{researchCount!==null?`${researchCount} web results · `:''}{candidates.count??0} supplier candidates.</p>}
    {noCandidates&&<p>No supplier candidate was supported by the available research.</p>}
    {latest?.status!=='succeeded'&&latest?.error_message&&<p className="muted">{displayText(latest.error_message.slice(0,240))}</p>}
-   {question?.status==='sent'&&question.sent_at&&<p role="status"><strong>Email sent to customer</strong> · {new Date(question.sent_at).toLocaleDateString('en-GB',{timeZone:'Europe/Istanbul'})} · Awaiting reply</p>}
+   {question?.status==='sent'&&question.sent_at&&<p role="status"><strong><T>Email sent to customer</T></strong> · {new Date(question.sent_at).toLocaleDateString('en-GB',{timeZone:'Europe/Istanbul'})} · Awaiting reply</p>}
    {question&&<p><strong>Customer clarification</strong> {displayText(question.question)}</p>}
    <p>{nextAction}</p>
   </section>
   <section className="inquiry-product-section"><div className="section-head"><h2>Requested products</h2><span className="muted">{items.length} {items.length===1?'item':'items'}</span></div><RequestItemsTable items={items} inquiryId={id}/></section>
   <div className="inquiry-secondary">
-   <section className="detail-card"><div className="section-head"><h2>Customer</h2></div><dl className="details"><div><dt>Name</dt><dd>{customer?.company_name||customer?.name||'—'}</dd></div><div><dt>Email</dt><dd>{customer?.email||'—'}</dd></div><div><dt>Country</dt><dd>{customer?.country||'—'}</dd></div></dl></section>
+   <section className="detail-card"><div className="section-head"><h2><T>Customer</T></h2></div><dl className="details"><div><dt><T>Name</T></dt><dd>{customer?.company_name||customer?.name||'—'}</dd></div><div><dt><T>Email</T></dt><dd>{customer?.email||'—'}</dd></div><div><dt><T>Country</T></dt><dd>{customer?.country||'—'}</dd></div></dl></section>
    <section className="detail-card"><div className="section-head"><h2>Quotations</h2></div>{quotes.data?.length?quotes.data.map(quote=><Link className="inquiry-quote-link" key={quote.id} href={'/quotes/'+quote.id}><strong>{quoteDisplayReference(quote.reference,quote.display_reference)}</strong><span className="badge">{label(quote.status)}</span></Link>):<p className="muted">No quotations yet.</p>}</section>
   </div>
   {!!files.data?.length&&<section className="detail-card inquiry-attachments"><div className="section-head"><h2>Customer attachments</h2><span className="muted">{files.data.length} file{files.data.length===1?'':'s'}</span></div>{files.data.map(file=><div className="inquiry-attachment-row" key={file.id}><div><strong>{displayText(file.original_name)}</strong><small>{Math.round(file.file_size/1024)} KB</small></div><InquiryFileActions inquiryId={id} file={file}/></div>)}</section>}

@@ -1413,3 +1413,34 @@ html[data-theme="dark"] .cq-response-success p{color:#9abaA7}
   + :where(.card, .detail-card, .auth-card, .edit-card) {
   margin-block-start: var(--stacked-card-gap);
 }
+
+
+/* Shared spacing for actions and fields in admin and customer forms. */
+:where(.form-actions,.topbar-actions,.file-actions,.settings-actions,.sidebar-footer,.customer-nav-actions,.quote-item-actions,.action-cell) {
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.clarification-answer-form.stack {
+  display: grid;
+  gap: 12px;
+  margin-block-start: 16px;
+}
+.clarification-answer-form > button { justify-self: start; }
+.clarification-answer-label { display: grid; gap: 6px; }
+.customer-product-summary { display: grid; gap: var(--stacked-card-gap); }
+.language-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--arat-border-strong, #d1d5db);
+  background: var(--arat-surface-soft, #f8fafc);
+  color: var(--arat-text, #17202a);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.language-flag { inline-size: 24px; block-size: 16px; border-radius: 2px; flex: none; }
+.language-code { font-size: 11px; }
+.public-language-control { position: absolute; inset-block-start: 16px; inset-inline-end: 16px; }
+.auth-page:has(.public-language-control) { position: relative; padding-block-start: 72px; }

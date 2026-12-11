@@ -1,5 +1,6 @@
 'use client';
 
+import { T } from '@/components/language';
 import { createBrowserClient } from '@supabase/ssr';
 
 export default function SignOutButton() {
@@ -15,7 +16,7 @@ export default function SignOutButton() {
 
   return (
     <button type="button" className="nav-button" onClick={signOut}>
-      Sign out
+      <T>Sign out</T>
     </button>
   );
 }

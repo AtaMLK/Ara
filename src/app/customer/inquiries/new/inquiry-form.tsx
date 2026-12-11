@@ -1,5 +1,6 @@
 'use client';
 
+import { T } from '@/components/language';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -47,7 +48,7 @@ export default function InquiryForm({
         </div>
       )}
       <div className="form-actions inquiry-submit-row">
-        <Link className="secondary-button" href="/customer">Cancel</Link>
+        <Link className="secondary-button" href="/customer"><T>Cancel</T></Link>
         <button className="primary-button" type="submit" disabled={pending}>{pending ? 'Submitting…' : 'Submit request'}</button>
       </div>
     </form>

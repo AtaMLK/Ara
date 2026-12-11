@@ -1,3 +1,4 @@
+import { T } from '@/components/language';
 import Link from 'next/link';
 import { displayText, quoteDisplayReference } from '@/lib/ui/display-text';
 import { notFound } from 'next/navigation';
@@ -60,9 +61,9 @@ export default async function CustomerQuotePage({ params, searchParams }: Props)
 
       <div className="cq-meta" aria-label="Quotation information">
         <div className="cq-meta-reference"><span>Quotation reference</span><strong>{quoteDisplayReference(quote.reference, quote.display_reference)}</strong></div>
-        <div><span>Version</span><strong>Revision {quote.revision_number}</strong></div>
-        <div><span>Currency</span><strong>{quote.currency}</strong></div>
-        <div><span>Valid until</span><strong>{dateLabel}</strong></div>
+        <div><span><T>Version</T></span><strong>Revision {quote.revision_number}</strong></div>
+        <div><span><T>Currency</T></span><strong>{quote.currency}</strong></div>
+        <div><span><T>Valid until</T></span><strong>{dateLabel}</strong></div>
       </div>
 
       {quote.status === 'superseded' && <div className="cq-notice" role="status">
@@ -81,18 +82,18 @@ export default async function CustomerQuotePage({ params, searchParams }: Props)
           <section className="cq-card cq-items">
             <div className="cq-section-heading"><h2>Items & pricing</h2><span>{items.length} {items.length === 1 ? 'item' : 'items'}</span></div>
             {hasItems ? <>
-              <div className="cq-items-head" aria-hidden="true"><span>Item description</span><span>Quantity</span><span>Unit price</span><span>Amount</span></div>
+              <div className="cq-items-head" aria-hidden="true"><span><T>Item description</T></span><span><T>Quantity</T></span><span><T>Unit price</T></span><span>Amount</span></div>
               <div className="cq-item-list">
                 {items.map((item, index) => <article className="cq-item" key={item.id}>
                   <div className="cq-product">
                     <span className="cq-item-number">{String(index + 1).padStart(2, '0')}</span>
                     <div><h3>{item.description}</h3>
                       {(item.model || item.brand) && <div className="cq-product-meta">{item.model && <span>{item.model}</span>}{item.brand && <span>{item.brand}</span>}</div>}
-                      {item.delivery_text && <div className="cq-delivery"><span>Delivery</span><p>{item.delivery_text}</p></div>}
+                      {item.delivery_text && <div className="cq-delivery"><span><T>Delivery</T></span><p>{item.delivery_text}</p></div>}
                     </div>
                   </div>
-                  <div className="cq-number"><span className="cq-mobile-label">Quantity</span><strong>{item.quantity.toLocaleString('en-GB')}</strong></div>
-                  <div className="cq-number"><span className="cq-mobile-label">Unit price</span><strong>{money(item.unit_price)}</strong><small>{item.unit_price !== null ? quote.currency : ''}</small></div>
+                  <div className="cq-number"><span className="cq-mobile-label"><T>Quantity</T></span><strong>{item.quantity.toLocaleString('en-GB')}</strong></div>
+                  <div className="cq-number"><span className="cq-mobile-label"><T>Unit price</T></span><strong>{money(item.unit_price)}</strong><small>{item.unit_price !== null ? quote.currency : ''}</small></div>
                   <div className="cq-number cq-line-total"><span className="cq-mobile-label">Amount</span><strong>{money(item.total)}</strong><small>{item.total !== null ? quote.currency : ''}</small></div>
                 </article>)}
               </div>
@@ -115,11 +116,11 @@ export default async function CustomerQuotePage({ params, searchParams }: Props)
           <section className="cq-card">
             <div className="cq-section-heading"><h2>Summary</h2></div>
             <div className="cq-summary-row"><span>Items</span><strong>{items.length}</strong></div>
-            <div className="cq-summary-row"><span>Currency</span><strong>{quote.currency}</strong></div>
-            <div className="cq-summary-row"><span>Valid until</span><strong>{dateLabel}</strong></div>
+            <div className="cq-summary-row"><span><T>Currency</T></span><strong>{quote.currency}</strong></div>
+            <div className="cq-summary-row"><span><T>Valid until</T></span><strong>{dateLabel}</strong></div>
             <div className="cq-grand-total"><span>Total quotation value</span><strong>{hasPrices ? money(total) : 'To be confirmed'}</strong><small>{hasPrices ? quote.currency : 'Pricing details are not available yet'}</small></div>
             {quote.status === 'accepted' && <div className="cq-response cq-response-success"><strong>Quotation accepted</strong><p>You have accepted this quotation.</p></div>}
-            {quote.status === 'revision_requested' && <div className="cq-response"><strong>Revision requested</strong><p>Your request has been sent to ARAT for review.</p></div>}
+            {quote.status === 'revision_requested' && <div className="cq-response"><strong><T>Revision requested</T></strong><p>Your request has been sent to ARAT for review.</p></div>}
             {quote.status === 'rejected' && <div className="cq-response"><strong>Quotation declined</strong><p>Your response has been recorded.</p></div>}
             {quote.status === 'superseded' && <p className="cq-summary-help">This version is available for reference only.</p>}
             {canAct && expired && <div className="cq-response"><strong>Quotation expired</strong><p>Please request a revision before accepting.</p></div>}

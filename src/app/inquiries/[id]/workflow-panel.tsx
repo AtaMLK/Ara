@@ -1,3 +1,4 @@
+import { T } from '@/components/language';
 
 'use client';
 import {displayText} from '@/lib/ui/display-text';
@@ -74,52 +75,52 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
     <section className="section workflow-panel">
       <div className="section-head">
         <div>
-          <div className="eyebrow">WORKFLOW</div>
-          <h2>Procurement Workflow</h2>
+          <div className="eyebrow"><T>WORKFLOW</T></div>
+          <h2><T>Procurement Workflow</T></h2>
         </div>
         {canStart && <button className="button" onClick={run} disabled={busy}>{busy ? 'Running…' : actionLabel}</button>}
       </div>
 
       <div className="workflow-grid">
         <div className="detail-card">
-          <strong>Current stage</strong>
+          <strong><T>Current stage</T></strong>
           <div className="workflow-stage">{label(status)}</div>
-          <div className="muted">The runner only advances through verified gates. It never invents research or sends email without approval.</div>
+          <div className="muted"><T>The runner only advances through verified gates. It never invents research or sends email without approval.</T></div>
         </div>
         <div className="detail-card">
-          <strong>Latest execution</strong>
+          <strong><T>Latest execution</T></strong>
           {latestExecution ? <>
             <div>{label(latestExecution.agent_id)} · {label(latestExecution.status)}</div>
             <div className="muted">Attempts: {latestExecution.attempt_count}</div>
-          </> : <div className="muted">No workflow execution yet.</div>}
+          </> : <div className="muted"><T>No workflow execution yet.</T></div>}
         </div>
       </div>
 
       {error && <div className="error-inline">{displayText(error)}</div>}
 
       {clarifications.length > 0 && <div className="detail-card">
-        <strong>Clarifications</strong>
+        <strong><T>Clarifications</T></strong>
         <div className="list">
           {clarifications.slice(0, 5).map((item) => <div className="list-item" key={item.id}>
-            <div><strong>{label(item.status)}</strong><div className="muted">{item.question}</div></div>{item.status === 'draft' && <button className="inline-button" onClick={() => approveClarification(item.id)} disabled={busy}>Approve</button>}
+            <div><strong>{label(item.status)}</strong><div className="muted">{item.question}</div></div>{item.status === 'draft' && <button className="inline-button" onClick={() => approveClarification(item.id)} disabled={busy}><T>Approve</T></button>}
             {item.status === 'sent' && item.sent_at && !item.answered_at && <div role="status" className="muted">
               Email sent to customer on {new Date(item.sent_at).toLocaleDateString('en-GB', {timeZone:'Europe/Istanbul'})}. Awaiting reply.
-              {item.reminder_at ? <div>Reminder sent.</div>
-                : item.can_remind ? <div><button className="inline-button" onClick={() => sendClarification(item.id, true)} disabled={busy}>Send reminder email</button></div>
-                : <div>Reminder available 3 days after sending.</div>}
+              {item.reminder_at ? <div><T>Reminder sent.</T></div>
+                : item.can_remind ? <div><button className="inline-button" onClick={() => sendClarification(item.id, true)} disabled={busy}><T>Send reminder email</T></button></div>
+                : <div><T>Reminder available 3 days after sending.</T></div>}
             </div>}
-            {item.status === 'pending_approval' && <button className="inline-button" onClick={() => sendClarification(item.id)} disabled={busy}>Send to customer</button>}
+            {item.status === 'pending_approval' && <button className="inline-button" onClick={() => sendClarification(item.id)} disabled={busy}><T>Send to customer</T></button>}
           </div>)}
         </div>
       </div>}
 
       {researchCases.length > 0 && <div className="detail-card">
-        <strong>Research</strong>
+        <strong><T>Research</T></strong>
         <div className="muted">Latest case: {label(researchCases[0].status)}</div>
       </div>}
 
       {alerts.length > 0 && <div className="detail-card">
-        <strong>Open AI Alerts</strong>
+        <strong><T>Open AI Alerts</T></strong>
         <div className="list">
           {alerts.map((alert) => <div className="list-item" key={alert.id}>
             <div><strong>{label(alert.alert_type)}</strong><div className="muted">{alert.message}</div></div>

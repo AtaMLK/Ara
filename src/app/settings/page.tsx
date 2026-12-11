@@ -1,3 +1,4 @@
+import { T } from '@/components/language';
 import { requireAdmin } from '@/lib/ai/guards';
 import SettingsForms from './settings-forms';
 
@@ -18,8 +19,8 @@ export default async function SettingsPage() {
     <div>
       <div className="topbar">
         <div>
-          <div className="eyebrow">ADMIN</div>
-          <h1 className="title">Settings</h1>
+          <div className="eyebrow"><T>ADMIN</T></div>
+          <h1 className="title"><T>Settings</T></h1>
           <p className="muted">Control customer quote pricing and approved exchange rates.</p>
         </div>
       </div>
@@ -62,7 +63,7 @@ export default async function SettingsPage() {
                   {rate.status === 'proposed' && <SettingsForms mode="rate-actions" rateId={rate.id} />}
                 </div>
               </div>
-            )) : <div className="empty">No exchange rates configured.</div>}
+            )) : <div className="empty"><T>No exchange rates configured.</T></div>}
           </div>
         </section>
       </div>

@@ -1,3 +1,4 @@
+import { T } from '@/components/language';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { createCustomerInquiryAction } from '@/app/actions';
@@ -49,18 +50,18 @@ export default async function NewCustomerInquiryPage() {
       <header className="topbar">
         <div>
           <Link className="back-icon-button" href="/customer" aria-label="Back to My Requests" title="Back to My Requests"><span aria-hidden="true">←</span></Link>
-          <div className="eyebrow">CUSTOMER PORTAL</div>
-          <h1 className="title">New procurement request</h1>
+          <div className="eyebrow"><T>CUSTOMER PORTAL</T></div>
+          <h1 className="title"><T>New procurement request</T></h1>
           <div className="muted">Tell us what you need. ARAT will analyze the request and ask for clarification if necessary.</div>
         </div>
       </header>
       <section className="detail-card inquiry-form-card">
         <InquiryForm submitAction={submitInquiry}>
-          <label className="form-field"><span>Request title <small>Optional</small></span><input name="title" maxLength={200} /></label>
-          <label className="form-field"><span>What do you need? <small>Required</small></span><textarea name="originalCustomerText" required maxLength={20000} rows={9} placeholder="Describe the products, models, part numbers, quantities, specifications, delivery requirements, or anything else you know." /></label>
-          <label className="form-field"><span>Attachments <small>Optional · PDF, Excel, CSV, PNG, JPG, WEBP · max 10 MB each</small></span><input name="files" type="file" multiple accept=".pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.webp" /></label>
-          <label className="form-field"><span>Additional notes <small>Optional</small></span><textarea name="description" maxLength={5000} rows={4} placeholder="Anything else ARAT should know?" /></label>
-          <label className="form-field"><span>Priority</span><select name="priority" defaultValue="normal"><option value="normal">Normal</option><option value="urgent">Urgent</option></select></label>
+          <label className="form-field"><span><T>Request title</T> <small><T>Optional</T></small></span><input name="title" maxLength={200} /></label>
+          <label className="form-field"><span>What do you need? <small><T>Required</T></small></span><textarea name="originalCustomerText" required maxLength={20000} rows={9} placeholder="Describe the products, models, part numbers, quantities, specifications, delivery requirements, or anything else you know." /></label>
+          <label className="form-field"><span><T>Attachments</T> <small><T>Optional · PDF, Excel, CSV, PNG, JPG, WEBP · max 10 MB each</T></small></span><input name="files" type="file" multiple accept=".pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.webp" /></label>
+          <label className="form-field"><span><T>Additional notes</T> <small><T>Optional</T></small></span><textarea name="description" maxLength={5000} rows={4} placeholder="Anything else ARAT should know?" /></label>
+          <label className="form-field"><span><T>Priority</T></span><select name="priority" defaultValue="normal"><option value="normal"><T>Normal</T></option><option value="urgent"><T>Urgent</T></option></select></label>
         </InquiryForm>
       </section>
     </main>

@@ -1,3 +1,4 @@
+import { T } from '@/components/language';
 import { requireAdminPage } from '@/lib/data/admin';
 import { CreateCustomerForm, ChangeCustomerPassword } from './customer-form';
 
@@ -15,9 +16,9 @@ export default async function CustomersPage() {
     <>
       <header className="topbar customers-topbar">
         <div>
-          <div className="eyebrow">ADMIN</div>
-          <h1 className="title">Customers</h1>
-          <div className="muted">Admin-created customer accounts and access.</div>
+          <div className="eyebrow"><T>ADMIN</T></div>
+          <h1 className="title"><T>Customers</T></h1>
+          <div className="muted"><T>Admin-created customer accounts and access.</T></div>
         </div>
       </header>
 
@@ -25,7 +26,7 @@ export default async function CustomersPage() {
 
       <section className="section">
         <div className="table">
-          <div className="row header"><div>Customer</div><div>Type / Country</div><div>Email</div><div>Status</div><div>Access</div></div>
+          <div className="row header"><div><T>Customer</T></div><div><T>Type / Country</T></div><div><T>Email</T></div><div><T>Status</T></div><div><T>Access</T></div></div>
           {(customers ?? []).length === 0 ? (
             <div className="empty">No customers yet.</div>
           ) : (customers ?? []).map((customer) => (

@@ -1,3 +1,4 @@
+import { T } from '@/components/language';
 import { oneRelated } from '@/lib/data/relations';
 import { listCustomerQuotes } from '@/lib/data/admin';
 import Link from 'next/link';
@@ -16,20 +17,20 @@ export default async function QuotesPage({ searchParams }: Props) {
   return (
     <>
       <header className="topbar">
-        <div><div className="eyebrow">ADMIN</div><h1 className="title">Quotes</h1><div className="muted">Customer quotations and approvals</div></div>
+        <div><div className="eyebrow"><T>ADMIN</T></div><h1 className="title"><T>Quotes</T></h1><div className="muted"><T>Customer quotations and approvals</T></div></div>
       </header>
 
       <form className="filters">
         <input name="q" defaultValue={params.q} placeholder="Search quote reference…" />
         <select name="status" defaultValue={params.status ?? 'all'}>
-          <option value="all">All statuses</option><option value="draft">Draft</option><option value="pending_approval">Pending Approval</option><option value="sent">Sent</option><option value="accepted">Accepted</option><option value="rejected">Rejected</option><option value="expired">Expired</option><option value="revision_requested">Revision Requested</option>
+          <option value="all"><T>All statuses</T></option><option value="draft"><T>Draft</T></option><option value="pending_approval"><T>Pending Approval</T></option><option value="sent"><T>Sent</T></option><option value="accepted"><T>Accepted</T></option><option value="rejected"><T>Rejected</T></option><option value="expired"><T>Expired</T></option><option value="revision_requested"><T>Revision Requested</T></option>
         </select>
-        <button className="secondary-button">Filter</button>
+        <button className="secondary-button"><T>Filter</T></button>
       </form>
 
       <section className="section">
         <div className="table">
-          <div className="row header"><div>Reference</div><div>Customer</div><div>Status</div><div>Currency / Validity</div></div>
+          <div className="row header"><div><T>Reference</T></div><div><T>Customer</T></div><div><T>Status</T></div><div><T>Currency / Validity</T></div></div>
           {items.length === 0 ? <div className="empty">No quotes found.</div> : items.map((item) => (
             <div className="row" key={item.id}>
               <div><Link className="row-link" href={'/quotes/' + item.id}><strong>{item.reference}</strong></Link></div>

@@ -1,3 +1,5 @@
+import { T } from '@/components/language';
+import { requestItems } from '@/lib/ui/request-items';
 import { oneRelated } from '@/lib/data/relations';
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
@@ -21,8 +23,8 @@ export default async function CustomerInquiryPage({ params }: Props) {
   });
 
   const [inquiryResult, requirementsResult, clarificationsResult, filesResult, timelineResult] = await Promise.all([
-    supabase.from('inquiries').select('id,reference,title,description,original_customer_text,status,created_at,current_version,updated_at,customers(name,company_name)').eq('id', id).single(),
-    supabase.from('requirements').select('id,type,value,status,source,source_ref').eq('inquiry_id', id).order('created_at'),
+    supabase.from('inquiries').select('id,reference,title,description,original_customer_text,normalized_information,status,created_at,current_version,updated_at,customers(name,company_name)').eq('id', id).single(),
+    supabase.from('requirements').select('id,type,value,status,source,source_ref,admin_edited').eq('inquiry_id', id).order('created_at'),
     supabase.from('clarifications').select('id,requirement_id,question,answer,status,created_at').eq('inquiry_id', id).order('created_at', { ascending: false }),
     supabase.from('inquiry_files').select('id,original_name,mime_type,file_size,status,uploaded_at,processed_at').eq('inquiry_id', id).order('uploaded_at'),
     supabase.from('timeline_events').select('id,event_type,metadata,created_at').eq('inquiry_id', id).eq('visibility', 'customer').order('created_at', { ascending: true }),
@@ -33,10 +35,8 @@ export default async function CustomerInquiryPage({ params }: Props) {
   const customer = oneRelated(inquiryResult.data.customers);
   const customerName = customer?.company_name || customer?.name;
   const clarifications = (clarificationsResult.data ?? []).filter((item) => item.status === 'sent');
-  const visibleRequirements = (requirementsResult.data ?? []).filter((item) => {
-    const value = String(item.value ?? '').trim();
-    return value && !/^(null|undefined|n\/a|na)$/i.test(value);
-  });
+  const products = requestItems(inquiryResult.data.normalized_information, requirementsResult.data ?? [])
+    .filter(item => item.description);
   const { data: latestQuote } = await supabase
     .from('customer_quotes')
     .select('id,reference,status,revision_number')
@@ -52,7 +52,7 @@ export default async function CustomerInquiryPage({ params }: Props) {
       <header className="topbar">
         <div>
           <Link className="back-icon-button" href="/customer" aria-label="Back to My Requests" title="Back to My Requests"><span aria-hidden="true">←</span></Link>
-          <div className="eyebrow">CUSTOMER PORTAL</div>
+          <div className="eyebrow"><T>CUSTOMER PORTAL</T></div>
           <h1 className="title inquiry-display-reference" title={inquiryResult.data.reference}>{getInquiryDisplayReference(inquiryResult.data.reference, oneRelated(inquiryResult.data.customers)?.company_name || oneRelated(inquiryResult.data.customers)?.name, inquiryResult.data.created_at, inquiryResult.data.current_version, inquiryResult.data.updated_at)}</h1><div className="muted inquiry-reference-full">{inquiryResult.data.reference}</div>
           <div className="muted">{inquiryResult.data.title}</div>
         </div>
@@ -61,13 +61,13 @@ export default async function CustomerInquiryPage({ params }: Props) {
 
       <section className="detail-grid">
         <div className="detail-card">
-          <div className="section-head"><h2>Your request</h2></div>
+          <div className="section-head"><h2><T>Your request</T></h2></div>
           <p className="detail-text">{inquiryResult.data.original_customer_text || inquiryResult.data.description || 'No request text available.'}</p>
         </div>
         <div className="detail-card">
-          <div className="section-head"><h2>Attachments</h2></div>
+          <div className="section-head"><h2><T>Attachments</T></h2></div>
           {(filesResult.data ?? []).length === 0 ? (
-            <div className="empty">No attachments.</div>
+            <div className="empty"><T>No attachments.</T></div>
           ) : (
             <div className="list">
               {(filesResult.data ?? []).map((file) => (
@@ -90,55 +90,47 @@ export default async function CustomerInquiryPage({ params }: Props) {
 
       {timelineEvents.some((event) => event.event_type === 'workflow_document_waiting_for_ai_provider') && (
         <section className="processing-notice" aria-live="polite">
-          <div className="processing-notice-icon">AI</div>
+          <div className="processing-notice-icon"><T>AI</T></div>
           <div>
-            <strong>AI document processing is waiting for setup.</strong>
+            <strong><T>AI document processing is waiting for setup.</T></strong>
             <p>
-              This attachment is safely stored and does not need to be uploaded again. Image and scanned-document extraction requires the AI provider. Once it is configured, retry processing to continue the workflow.
+              <T>This attachment is safely stored and does not need to be uploaded again. Image and scanned-document extraction requires the AI provider. Once it is configured, retry processing to continue the workflow.</T>
             </p>
           </div>
         </section>
       )}
 
-      <section className="section detail-grid">
-        <div className="detail-card">
-          <div className="section-head"><h2>Additional notes</h2></div>
-          <p className="detail-text">{inquiryResult.data.description || 'No additional notes.'}</p>
-        </div>
-        <div className="detail-card">
-          <div className="section-head"><h2>Requirements</h2></div>
-          {visibleRequirements.map((item) => (
-            <div className="list-item" key={item.id}>
-              <strong>{item.type.replaceAll('_',' ')}</strong>
-              <span>{item.value}</span>
-              <span className="badge">{item.status.replaceAll('_',' ')}</span>
-              <span className="muted requirement-source">
-                {item.source === 'customer_text' ? 'From your request' : item.source === 'clarification' ? 'From your answer' : 'From attachment'}
-              </span>
+      {products.length > 0 && <section className="section">
+        <div className="section-head"><h2><T>Product summary</T></h2></div>
+        <div className="detail-card customer-product-summary">
+          {products.map(item => (
+            <div key={item.index}>
+              <strong>{item.description}</strong>
+              {(item.model || item.quantity) && <div className="muted">{[item.model, item.quantity].filter(Boolean).join(' · ')}</div>}
             </div>
           ))}
         </div>
-      </section>
+      </section>}
 
 
       <section className="section">
-        <div className="section-head"><h2>Quotation</h2></div>
+        <div className="section-head"><h2><T>Quotation</T></h2></div>
         {latestQuote ? (
           <div className="detail-card">
             <div>
-              <div className="eyebrow">CUSTOMER QUOTE</div>
+              <div className="eyebrow"><T>CUSTOMER QUOTE</T></div>
               <h3>{latestQuote.reference}</h3>
               <p className="muted">Revision R{latestQuote.revision_number} · {latestQuote.status.replaceAll('_', ' ')}</p>
             </div>
-            <Link className="secondary-button" href={`/customer/quotes/${id}`}>View quotation</Link>
+            <Link className="secondary-button" href={`/customer/quotes/${id}`}><T>View quotation</T></Link>
           </div>
-        ) : <div className="empty">No quotation is available yet.</div>}
+        ) : <div className="empty"><T>No quotation is available yet.</T></div>}
       </section>
       <section className="section">
         <div className="section-head">
           <div>
-            <h2>Activity</h2>
-            <p className="section-caption">The latest steps are shown first. Open the timeline to see the full history.</p>
+            <h2><T>Activity</T></h2>
+            <p className="section-caption"><T>The latest steps are shown first. Open the timeline to see the full history.</T></p>
           </div>
         </div>
         <div className="detail-card">
@@ -147,18 +139,18 @@ export default async function CustomerInquiryPage({ params }: Props) {
       </section>
 
       <section className="section" id="clarifications">
-        <div className="section-head"><h2>Action required</h2></div>
+        <div className="section-head"><h2><T>Action required</T></h2></div>
         {clarifications.length === 0 ? (
-          <div className="empty">There are no questions waiting for your answer.</div>
+          <div className="empty"><T>There are no questions waiting for your answer.</T></div>
         ) : (
           clarifications.map((item) => (
             <div className="detail-card" key={item.id}>
-              <div className="eyebrow">CLARIFICATION</div>
-              <h3>More information needed</h3>
-              <p>{customerName ? `Hello ${customerName},` : 'Hello,'}</p>
-              <p>Thank you for your procurement request. Could you please help us with the information below so we can continue?</p>
+              <div className="eyebrow"><T>CLARIFICATION</T></div>
+              <h3><T>More information needed</T></h3>
+              <p><T><T>Hello</T></T>{customerName ? ` ${customerName},` : ','}</p>
+              <p><T>Thank you for your procurement request. Could you please help us with the information below so we can continue?</T></p>
               <p className="detail-text">{item.question}</p>
-              <p>Thank you for your help.<br />Kind regards,<br />ARAT Procurement Team</p>
+              <p><T>Thank you for your help.</T><br /><T>Kind regards,</T><br /><T>ARAT Procurement Team</T></p>
               <AnswerClarificationForm inquiryId={id} clarificationId={item.id} />
             </div>
           ))

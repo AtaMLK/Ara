@@ -1,5 +1,6 @@
 'use client';
 
+import { T } from '@/components/language';
 import Link from 'next/link';
 import NotificationLink from './NotificationLink';
 import {useEffect,useState,useCallback,useRef} from 'react';
@@ -39,7 +40,7 @@ export default function AdminAttention({mode='compact'}:{mode?:'compact'|'center
  return <section className={`admin-attention attention-${mode}`} aria-label="Notifications and customer requests">
   <div className="attention-toolbar">
    {!!data?.revisionCount&&<Link href="/quotes/revisions" className="attention-queue">Revisions <span className="attention-count">{data.revisionCount}</span></Link>}
-   <details className="attention-bell" ref={bell}><summary>Notifications <span className="attention-count">{error?'!':data?unread:'…'}</span></summary>
+   <details className="attention-bell" ref={bell}><summary><T>Notifications</T> <span className="attention-count">{error?'!':data?unread:'…'}</span></summary>
     <div className="attention-popover">
      <div className="attention-popover-heading"><strong>Unread notifications</strong><button type="button" className="text-button" onClick={close} aria-label="Close notifications">×</button></div>
      {error&&<p role="status">{error} <button type="button" onClick={()=>void refresh()}>Retry</button></p>}

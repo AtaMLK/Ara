@@ -1,3 +1,4 @@
+import { T } from '@/components/language';
 import Link from 'next/link';
 import { listQuoteRevisionRequests } from '@/lib/data/admin';
 import RevisionRequestActions from './revision-actions';
@@ -9,12 +10,12 @@ export default async function QuoteRevisionRequestsPage({searchParams}:{searchPa
   return (
     <>
       <header className="topbar">
-        <div><div className="eyebrow">ADMIN</div><h1 className="title">Quote Revisions</h1><div className="muted">Customer requests for quotation changes</div></div>
+        <div><div className="eyebrow"><T>ADMIN</T></div><h1 className="title"><T>Quote Revisions</T></h1><div className="muted"><T>Customer requests for quotation changes</T></div></div>
       </header>
       <nav className="notification-tabs" aria-label="Revision request status"><Link href="/quotes/revisions" aria-current={!status||status==='all'?'page':undefined}>All requests</Link><Link href="/quotes/revisions?status=pending" aria-current={status==='pending'?'page':undefined}>Awaiting review</Link><Link href="/quotes/revisions?status=reviewed" aria-current={status==='reviewed'?'page':undefined}>Reviewed</Link></nav>
       <section className="section">
         <div className="table revision-queue-table">
-          <div className="row header"><div>Quote</div><div>Customer</div><div>Reason</div><div>Request</div><div>Action</div></div>
+          <div className="row header"><div><T>Quote</T></div><div><T>Customer</T></div><div><T>Reason</T></div><div><T>Request</T></div><div><T>Action</T></div></div>
           {items.length === 0 ? <div className="empty">{status==='pending'?'No requests awaiting review.':'No revision requests found.'}</div> : items.map((item) => {
             const quote = Array.isArray(item.customer_quotes) ? item.customer_quotes[0] : item.customer_quotes;
             return (

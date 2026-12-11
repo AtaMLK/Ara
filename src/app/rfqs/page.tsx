@@ -1,3 +1,4 @@
+import { T } from '@/components/language';
 import { oneRelated } from '@/lib/data/relations';
 import { listRfqs } from '@/lib/data/admin';
 import { ApproveRfqButton, SendRfqButton } from './approve-button';
@@ -15,20 +16,20 @@ export default async function RfqsPage({ searchParams }: Props) {
   return (
     <>
       <header className="topbar">
-        <div><div className="eyebrow">ADMIN</div><h1 className="title">RFQs</h1><div className="muted">Supplier requests for quotation</div></div>
+        <div><div className="eyebrow"><T>ADMIN</T></div><h1 className="title"><T>RFQs</T></h1><div className="muted">Supplier requests for quotation</div></div>
       </header>
 
       <form className="filters">
         <input name="q" defaultValue={params.q} placeholder="Search subject…" />
         <select name="status" defaultValue={params.status ?? 'all'}>
-          <option value="all">All statuses</option><option value="draft">Draft</option><option value="pending_approval">Pending Approval</option><option value="approved">Approved</option><option value="sent">Sent</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option>
+          <option value="all"><T>All statuses</T></option><option value="draft"><T>Draft</T></option><option value="pending_approval"><T>Pending Approval</T></option><option value="approved"><T>Approved</T></option><option value="sent"><T>Sent</T></option><option value="completed"><T>Completed</T></option><option value="cancelled"><T>Cancelled</T></option>
         </select>
-        <button className="secondary-button">Filter</button>
+        <button className="secondary-button"><T>Filter</T></button>
       </form>
 
       <section className="section">
         <div className="table">
-          <div className="row header"><div>RFQ</div><div>Supplier</div><div>Status</div><div>Created</div></div>
+          <div className="row header"><div><T>RFQ</T></div><div><T>Supplier</T></div><div><T>Status</T></div><div><T>Created</T></div></div>
           {items.length === 0 ? <div className="empty">No RFQs found.</div> : items.map((item) => (
             <div className="row" key={item.id}>
               <div><strong>{item.rfq_code || 'Supplier quotation request'}</strong><div>{item.subject || 'Untitled RFQ'}</div><div className="muted">{oneRelated(item.inquiries)?.reference ?? '—'}</div></div>
