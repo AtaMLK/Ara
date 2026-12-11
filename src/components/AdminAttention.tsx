@@ -5,7 +5,7 @@ import {useEffect,useState,useCallback,useRef} from 'react';
 import {usePathname,useRouter} from 'next/navigation';
 import {notificationHref,type AdminAttention as Attention} from '@/lib/notifications';
 
-export default function AdminAttention({mode='compact'}:{mode?:'compact'|'center'}) {
+export default function AdminAttention({mode='compact'}:{mode?:'compact'|'center'|'inquiries'}) {
  const [data,setData]=useState<Attention|null>(null);
  const [error,setError]=useState('');
  const pathname=usePathname();
@@ -29,9 +29,11 @@ export default function AdminAttention({mode='compact'}:{mode?:'compact'|'center
   const poll=async()=>{if(busy||document.hidden)return;busy=true;try{await refresh(controller.signal);}finally{busy=false;}};
   void poll();const timer=setInterval(()=>void poll(),15000);
   window.addEventListener('focus',poll);document.addEventListener('visibilitychange',poll);
-  return()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',poll);document.removeEventListener('visibilitychange',poll);};
+  window.addEventListener('arat:notifications-changed',poll);
+  return()=>{controller.abort();clearInterval(timer);window.removeEventListener('arat:notifications-changed',poll);window.removeEventListener('focus',poll);document.removeEventListener('visibilitychange',poll);};
  },[pathname,refresh,mode]);
  if(mode==='compact'&&pathname==='/notifications')return null;
+ if(mode==='inquiries')return data?.newInquiryCount ? <span className="attention-count" aria-label={`${data.newInquiryCount} unread customer inquiries`}>{data.newInquiryCount}</span> : null;
  const unread=data?.unreadCount??0;
  return <section className={`admin-attention attention-${mode}`} aria-label="Notifications and customer requests">
   <div className="attention-toolbar">
@@ -43,7 +45,7 @@ export default function AdminAttention({mode='compact'}:{mode?:'compact'|'center
      {data?.notifications.map(item=><div className="attention-notification" key={item.id}>
       <Link href={notificationHref(item.action_url)} onClick={close}><strong>{item.title}</strong></Link>
       <button type="button" className="text-button" onClick={async()=>{
-       try{const response=await fetch('/api/admin/attention',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id})});if(!response.ok){const result=await response.json();throw new Error(result.error||'Could not mark notification as read.');}await refresh();}
+       try{const response=await fetch('/api/admin/attention',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id})});if(!response.ok){const result=await response.json();throw new Error(result.error||'Could not mark notification as read.');}await refresh();window.dispatchEvent(new Event('arat:notifications-changed'));}
        catch(error){setError(error instanceof Error?error.message:'Could not mark notification as read.');}
       }}>Mark read</button>
      </div>)}

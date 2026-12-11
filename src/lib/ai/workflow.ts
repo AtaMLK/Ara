@@ -728,11 +728,32 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           extracted_text: document.extracted_text,
         }));
 
+      const catalogTerms = [...new Set(activeRequirements
+        .filter((item) => item.type === 'model_part_number' || item.type === 'product')
+        .flatMap((item) => item.value.match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+        .filter((term) => term.length <= 40))].slice(0, 12);
+      let catalogMatches: unknown[] = [];
+      if (catalogTerms.length) {
+        const filters = catalogTerms.flatMap((term) => [
+          `model_part_number.ilike.%${term}%`,
+          `product_name.ilike.%${term}%`,
+        ]);
+        const catalog = await supabase.from('supplier_products')
+          .select('product_name,model_part_number,description')
+          .eq('status', 'active')
+          .or(filters.join(','))
+          .order('id')
+          .limit(30);
+        if (catalog.error) throw new ToolError('TRANSIENT', catalog.error.message);
+        catalogMatches = catalog.data ?? [];
+      }
+
       const ai = await runAgent(
         { agentId: 'clarification', executionId: running.id, inquiryId },
         {
           original_customer_text: sourceContext.original_customer_text ?? '',
           document_evidence: evidenceContext,
+          internal_catalog_matches: catalogMatches,
           requirements: unresolvedForAI.map((item) => ({
             id: item.id,
             type: item.type,
@@ -752,7 +773,10 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
             'Use all available evidence already represented in the requirements, including evidence extracted from PDFs, spreadsheets, and images.',
             'Ask clarification only when missing, conflicting, or materially ambiguous information could change the requested product, model, part number, quantity, specification, delivery, price, currency, terms, or supplier identity.',
             'Do not invent missing quantities or specifications. If a required quantity is genuinely absent, ask for it.',
-            'If multiple reasonable interpretations remain, ask the minimum targeted question that resolves the ambiguity.',
+            'Compare relevant internal catalog matches to the full requirement. A similar match or partial model number is only a candidate. Ignore unrelated matches. An empty catalog does not prove a product is unavailable.',
+            'When a partial code or multiple credible catalog matches leave the model uncertain, send one combined question per affected product in this round. Ask for the full model or serial label, a label photo, or a datasheet, and in the same question offer the alternative of confirming only the product-specific technical fields that distinguish the likely models.',
+            'Choose those fields from the requested product and catalog evidence. Use relay ratings only for relay products. For sensors, use the relevant distinguishing fields such as range, output, sensing technology, or connection only when material. Do not ask for details the customer already provided.',
+            'If technical details are missing but none would materially distinguish the current options, continue research rather than requesting generic specifications.',
             'If the request is sufficiently understandable for product research and supplier discovery, return needsClarification=false and no questions.',
             'Do not create or send customer communication.',
           ],
@@ -2503,9 +2527,10 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
         // unrelated technical pages. Use a few focused commercial queries per item instead.
         const focusedQueries = productItems.flatMap(({ product, brand, model }) => {
           const queries = [
+            [product, model].filter(Boolean).join(' '),
             [brand, model, product].filter(Boolean).join(' '),
             [brand, product, 'manufacturer'].filter(Boolean).join(' '),
-            [model, 'supplier distributor'].filter(Boolean).join(' '),
+            model ? `${model} supplier distributor` : '',
             [brand, product, 'official distributor'].filter(Boolean).join(' '),
           ];
           return [...new Set(queries.map((query) => query.trim()).filter(Boolean))];

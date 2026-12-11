@@ -36,6 +36,7 @@ export async function createCustomerInquiryAction(input: {
     }).parse(input);
 
     const { supabase, user, customer } = await requireCustomerAccess();
+    const adminSupabase = createSupabaseAdminClient();
     const date = new Date().toISOString().slice(0, 10).replaceAll('-', '');
     const title = parsed.title || 'New procurement request';
 
@@ -57,7 +58,26 @@ export async function createCustomerInquiryAction(input: {
 
     if (!inquiry) throw new ToolError('CONFLICT', 'Inquiry creation failed');
 
-    await createSupabaseAdminClient().from('timeline_events').insert({
+    const { data: admins, error: adminLookupError } = await adminSupabase
+      .from('profiles').select('user_id').eq('role', 'admin').eq('status', 'active');
+    if (adminLookupError) console.error('Could not load recipients for new inquiry', inquiry.id, adminLookupError.code);
+    if (admins?.length) {
+      const { error: notificationError } = await adminSupabase.from('notifications').insert(
+        admins.map((admin) => ({
+          user_id: admin.user_id,
+          category: 'task',
+          priority: parsed.priority,
+          title: 'New customer inquiry',
+          message: `${inquiry.reference} · ${title}`,
+          record_type: 'inquiry',
+          record_id: inquiry.id,
+          action_url: `/inquiries/${inquiry.id}`,
+        })),
+      );
+      if (notificationError) console.error('Could not notify admins of new inquiry', inquiry.id, notificationError.code);
+    }
+
+    await adminSupabase.from('timeline_events').insert({
       inquiry_id: inquiry.id,
       event_type: 'customer_inquiry_created',
       visibility: 'customer',

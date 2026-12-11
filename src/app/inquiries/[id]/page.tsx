@@ -12,11 +12,13 @@ import {InquiryEditForm} from './edit-form';
 export default async function InquiryDetailPage({params}:{params:Promise<{id:string}>}){
  const {id}=await params;
  const {supabase}=await requireAdminPage();
- const [request,requirements,files,quotes]=await Promise.all([
+ const [request,requirements,files,quotes,executions,candidates]=await Promise.all([
   supabase.from('inquiries').select('id,reference,title,description,original_customer_text,normalized_information,status,priority,current_version,created_at,updated_at,customers(name,company_name,email,country)').eq('id',id).single(),
   supabase.from('requirements').select('id,type,value,status,source_ref,admin_edited').eq('inquiry_id',id).order('created_at'),
   supabase.from('inquiry_files').select('id,original_name,mime_type,file_size,status').eq('inquiry_id',id).order('uploaded_at'),
   supabase.from('customer_quotes').select('id,reference,display_reference,status,currency').eq('inquiry_id',id).order('created_at',{ascending:false}),
+  supabase.from('ai_executions').select('task_key,status,output_ref,error_message').eq('inquiry_id',id).order('created_at',{ascending:false}).limit(20),
+  supabase.from('supplier_candidates').select('id',{count:'exact',head:true}).eq('inquiry_id',id),
  ]);
  if(request.error||!request.data)notFound();
  if(requirements.error||files.error||quotes.error)throw new Error('Could not load request details.');
@@ -24,10 +26,32 @@ export default async function InquiryDetailPage({params}:{params:Promise<{id:str
  const reference=getInquiryDisplayReference(inquiry.reference,null,inquiry.created_at,inquiry.current_version,inquiry.updated_at);
  const items=requestItems(inquiry.normalized_information,requirements.data??[]);
  const label=(value:string)=>value.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+ const latest=executions.data?.[0];
+ const research=executions.data?.find(run=>run.task_key.endsWith(':research')&&run.status==='succeeded');
+ const researchCount=typeof research?.output_ref?.result_count==='number'?research.output_ref.result_count:null;
+ const noCandidates=latest?.status==='succeeded'&&latest.output_ref?.reason==='no_supplier_candidates_supported_by_research';
+ const waitingForCustomer=inquiry.status==='clarification_required';
+ const stage=latest?.task_key.split(':').at(-1);
+ const workflowUnavailable=Boolean(executions.error||candidates.error);
+ const nextAction=workflowUnavailable?'Check the Processing page for details.'
+  :waitingForCustomer?'Review the clarification and wait for the customer’s answer.'
+  :noCandidates?'Review the requested specifications and confirm the exact model before continuing supplier research.'
+  :latest?.status==='failed'||latest?.status==='queued'&&latest.error_message?'Review the error and retry from Processing.'
+  :latest?.status==='running'?'The workflow is currently running.'
+  :latest?.status==='queued'||!latest?'Open Processing to run the next step.'
+  :'Open Processing to review available actions.';
  const original=(inquiry.original_customer_text||inquiry.description||'').replace(/\\+r\\+n|\\+n|\\+r/g,'\n');
  return <div className="inquiry-page">
   <Link className="back-link" href="/inquiries">← Inquiries</Link>
   <header className="inquiry-heading"><div><div className="eyebrow">{reference}</div><h1>{displayText(inquiry.title)||'Customer request'}</h1><p>{customer?.company_name||customer?.name||'Customer'} <span>·</span> {new Date(inquiry.created_at).toLocaleDateString('en-GB')}</p></div><div className="topbar-actions"><span className="badge">{label(inquiry.status)}</span><InquiryEditForm inquiryId={id} title={displayText(inquiry.title)} description={displayText(inquiry.description)} version={inquiry.current_version}/></div></header>
+  <section className="detail-card" aria-label="Workflow status">
+   <div className="section-head"><h2>Workflow</h2><Link href={`/processing?inquiry=${id}`}>Open Processing</Link></div>
+   <p>{workflowUnavailable?'Workflow status unavailable.':latest&&stage?`${label(stage)} · ${label(latest.status)}`:'No workflow has run yet.'}</p>
+   {!workflowUnavailable&&<p className="muted">{researchCount!==null?`${researchCount} web results · `:''}{candidates.count??0} supplier candidates.</p>}
+   {noCandidates&&<p>No supplier candidate was supported by the available research.</p>}
+   {latest?.status!=='succeeded'&&latest?.error_message&&<p className="muted">{displayText(latest.error_message.slice(0,240))}</p>}
+   <p>{nextAction}</p>
+  </section>
   <section className="inquiry-product-section"><div className="section-head"><h2>Requested products</h2><span className="muted">{items.length} {items.length===1?'item':'items'}</span></div><RequestItemsTable items={items} inquiryId={id}/></section>
   <div className="inquiry-secondary">
    <section className="detail-card"><div className="section-head"><h2>Customer</h2></div><dl className="details"><div><dt>Name</dt><dd>{customer?.company_name||customer?.name||'—'}</dd></div><div><dt>Email</dt><dd>{customer?.email||'—'}</dd></div><div><dt>Country</dt><dd>{customer?.country||'—'}</dd></div></dl></section>

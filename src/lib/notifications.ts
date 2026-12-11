@@ -6,6 +6,7 @@ export function notificationHref(value: string | null | undefined): string {
 
 export type AdminAttention = {
   unreadCount:number;
+  newInquiryCount:number;
   notifications:Array<{id:string;title:string;message:string;action_url:string|null;created_at:string}>;
   revisionCount:number;
   revisions:Array<{id:string;quoteId:string;reference:string;reason:string;message:string|null}>;
