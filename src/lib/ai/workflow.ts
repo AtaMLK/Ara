@@ -1996,7 +1996,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
 
       const confirmedRequirements = await supabase
         .from('requirements')
-        .select('type,value,source_ref')
+        .select('id,type,value,source_ref')
         .eq('inquiry_id', inquiryId)
         .eq('status', 'confirmed');
       if (confirmedRequirements.error) throw new ToolError('TRANSIENT', confirmedRequirements.error.message);
@@ -2409,7 +2409,11 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           }
         }
 
-        const { error } = await supabase.from('supplier_candidates').upsert({
+        const source = new URL(result.source_url);
+        const exactModels = models.filter((model) => matchesProductPage(source, result.structured_data?.title, [model.value]));
+        const matchedRequirements = exactModels.length ? exactModels : requirements.filter((item) => item.type === 'product' && !models.some((model) => model.source_ref === item.source_ref));
+        if (!matchedRequirements.length) continue;
+        const candidate = {
           inquiry_id: inquiryId,
           supplier_id: supplierId,
           proposed_name: proposedName.slice(0, 240),
@@ -2427,9 +2431,13 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
             source_name: result.source_name,
           },
           status: 'finalized',
-        }, { onConflict: 'inquiry_id,proposed_name', ignoreDuplicates: false });
-
-        if (!error) createdCount++;
+        };
+        const { error } = await supabase.from('supplier_candidates').upsert(
+          matchedRequirements.map((requirement) => ({ ...candidate, requirement_id: requirement.id })),
+          { onConflict: 'inquiry_id,proposed_name,requirement_id', ignoreDuplicates: true },
+        );
+        if (error) throw new ToolError('CONFLICT', error.message);
+        createdCount++;
       }
 
       if (createdCount === 0) {
