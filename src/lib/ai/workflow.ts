@@ -1,3 +1,4 @@
+import { matchesProductPage } from '@/lib/ui/part-number-match';
 import { supplierNameIssue } from '@/lib/suppliers/identity';
 import 'server-only';
 
@@ -1968,7 +1969,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
         throw new ToolError('CONFLICT', 'Supplier discovery requires completed research');
       }
 
-      const { data: results, error: resultsError } = await supabase
+      const { data: savedResults, error: resultsError } = await supabase
         .from('research_results')
         .select('id,source_name,source_url,finding,structured_data,relevance,confidence,evidence')
         .eq('research_case_id', research.id)
@@ -1993,14 +1994,34 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
       let createdCount = 0;
       const discoveryCandidates = new Map<string, { name: string; country?: string; website?: string; evidence: string[] }>();
 
-      let selectedResults = results ?? [];
-      if (process.env.OPENAI_API_KEY && results?.length) {
-        const confirmedRequirements = await supabase
-          .from('requirements')
-          .select('type,value,source_ref')
-          .eq('inquiry_id', inquiryId)
-          .eq('status', 'confirmed');
+      const confirmedRequirements = await supabase
+        .from('requirements')
+        .select('type,value,source_ref')
+        .eq('inquiry_id', inquiryId)
+        .eq('status', 'confirmed');
+      if (confirmedRequirements.error) throw new ToolError('TRANSIENT', confirmedRequirements.error.message);
 
+      const requirements = confirmedRequirements.data ?? [];
+      const models = requirements.filter((item) => item.type === 'model_part_number' && item.value.trim());
+      const requiresExactMatch = models.length > 0 && requirements
+        .filter((item) => item.type === 'product')
+        .every((product) => models.some((model) => model.source_ref === product.source_ref));
+      const partNumbers = models.map((model) => model.value.trim());
+      const results = (savedResults ?? []).filter((result) => {
+        if (!requiresExactMatch) return true;
+        if (!result.source_url) return false;
+        try {
+          const url = new URL(result.source_url);
+          return ['https:', 'http:'].includes(url.protocol)
+            && !url.pathname.toLowerCase().endsWith('.pdf')
+            && matchesProductPage(url, result.structured_data?.title, partNumbers);
+        } catch {
+          return false;
+        }
+      });
+
+      let selectedResults = results;
+      if (process.env.OPENAI_API_KEY && results.length) {
         const discoveryAi = await runAgent(
           { agentId: 'supplier_discovery', executionId: running.id, inquiryId },
           {
@@ -2015,6 +2036,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
               evidence: item.evidence,
             })),
             instructions: [
+              'When a product has a confirmed part number, select only pages identifying that exact requested part number. Exclude other variants and suggested alternatives.',
               'Select only real companies that can plausibly supply, manufacture, or officially distribute the requested products.',
               'Reject marketplaces, government sites, banks, dictionaries, documentation sites, generic directories, media, research portals, and unrelated information pages.',
               'For every selected candidate, extract the company/supplier name into the required name field. Prefer the explicit company name shown in source_name, page title, finding, or evidence.',

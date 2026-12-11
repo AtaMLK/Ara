@@ -1,4 +1,5 @@
 import { Localized, T } from '@/components/language';
+import { matchesProductPage } from '@/lib/ui/part-number-match';
 import Link from 'next/link';
 import {requireAdminPage,listInquiries} from '@/lib/data/admin';
 import {WorkflowPanel} from '@/app/inquiries/[id]/workflow-panel';
@@ -19,7 +20,7 @@ export default async function ProcessingPage({searchParams}:{searchParams:Promis
  const latestCase=research?.data?.[0];
  const partNumbers=(models?.data??[]).map(row=>row.value.trim().toLowerCase()).filter(Boolean);
  const results=latestCase&&partNumbers.length
-  ? await supabase.from('research_results').select('source_url,source_name,finding,structured_data').eq('research_case_id',latestCase.id).order('confidence',{ascending:false})
+  ? await supabase.from('research_results').select('source_url,source_name,structured_data').eq('research_case_id',latestCase.id).order('confidence',{ascending:false})
   : null;
  const links=new Map<string,{url:string;name:string}>();
  for(const row of results?.data??[]){
@@ -27,8 +28,7 @@ export default async function ProcessingPage({searchParams}:{searchParams:Promis
   try{
    const url=new URL(row.source_url);
    if(!['https:','http:'].includes(url.protocol)) continue;
-   const evidence=[url.href,row.structured_data?.title,row.finding].join(' ').toLowerCase();
-   if(!partNumbers.some(part=>evidence.includes(part))) continue;
+   if(!matchesProductPage(url,row.structured_data?.title,partNumbers)) continue;
    for(const key of [...url.searchParams.keys()]) if(key.startsWith('utm_')||key==='srsltid') url.searchParams.delete(key);
    links.set(url.href,{url:url.href,name:row.structured_data?.title||row.source_name||url.hostname});
   }catch{continue;}
