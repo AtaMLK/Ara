@@ -1,6 +1,6 @@
-import { T } from '@/components/language';
-
 'use client';
+
+import { T } from '@/components/language';
 import {displayText} from '@/lib/ui/display-text';
 
 import { useState } from 'react';
