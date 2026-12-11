@@ -2590,12 +2590,28 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
             }
           }),
         );
-        const domesticQueries = primaryQueries.map((query) => query + ' Türkiye tedarikçi distribütör');
-        const focusedQueries = [...new Set([...domesticQueries, ...primaryQueries, ...commercialQueries])].slice(0, 12);
-        const resultBatches = catalogCoversAll ? catalogBatches : [
-          ...catalogBatches,
-          ...await Promise.all(focusedQueries.map((query) => provider.search({ inquiryId, query, limit: 8 }))),
-        ];
+        const domesticBatches = catalogCoversAll ? [] : await Promise.all(
+          primaryQueries.slice(0, 12).map((query) =>
+            provider.search({ inquiryId, query: query + ' Türkiye tedarikçi distribütör', limit: 8 }),
+          ),
+        );
+        const domesticCoversAll = productItems.every(({ model }, index) =>
+          model && domesticBatches[index]?.some((result) => {
+            try {
+              const url = new URL(result.sourceUrl);
+              return supplierPriority(result.structuredData?.country, result.sourceUrl) <= 1
+                && !url.pathname.toLowerCase().endsWith('.pdf')
+                && matchesProductPage(url, result.structuredData?.title, [model]);
+            } catch {
+              return false;
+            }
+          }),
+        );
+        const internationalQueries = [...new Set([...primaryQueries, ...commercialQueries])].slice(0, 12);
+        const internationalBatches = catalogCoversAll || domesticCoversAll ? [] : await Promise.all(
+          internationalQueries.map((query) => provider.search({ inquiryId, query, limit: 8 })),
+        );
+        const resultBatches = [...catalogBatches, ...domesticBatches, ...internationalBatches];
 
         const resultMap = new Map<string, ResearchResult>();
         for (const batch of resultBatches) {
