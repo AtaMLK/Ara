@@ -785,5 +785,7 @@
   "Review the requested specifications and confirm the exact model before continuing supplier research.": "Tedarikçi araştırmasına devam etmeden önce özellikleri ve tam modeli doğrulayın.",
   "Review the error and retry from Processing.": "Hatayı inceleyin ve İşleniyor sayfasından tekrar deneyin.",
   "The workflow is currently running.": "İş akışı çalışıyor.",
-  "Open Processing to review available actions.": "Yapılabilecek işlemler için İşleniyor sayfasını açın."
+  "Open Processing to review available actions.": "Yapılabilecek işlemler için İşleniyor sayfasını açın.",
+  "Research provider returned HTTP 403: Unauthorized.": "Araştırma hizmeti erişimi reddetti (HTTP 403).",
+  "Customer reply saved. Automatic processing failed; review the workflow in Processing.": "Müşteri yanıtı kaydedildi. Otomatik işleme başarısız oldu. İşleniyor sayfasından iş akışını inceleyin."
 }

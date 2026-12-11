@@ -24,7 +24,7 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
   const [error, setError] = useState('');
 
   const canStart = !['converted', 'closed'].includes(status);
-  const latestExecution = executions[0];
+  const latestExecution = executions.find((item) => ['running', 'queued', 'failed'].includes(item.status)) ?? executions[0];
   const actionLabel = status === 'processing' ? 'Start workflow' : status === 'clarification_required' || status === 'researching' ? 'Continue workflow' : 'Run workflow';
 
   async function approveClarification(id: string) {
@@ -95,6 +95,7 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
           {latestExecution ? <>
             <div><T>{label(latestExecution.agent_id)}</T> · <T>{label(latestExecution.status)}</T></div>
             <div className="muted"><T>Attempts</T> · {latestExecution.attempt_count}</div>
+            {latestExecution.error_message && <div className="muted"><T>{displayText(latestExecution.error_message)}</T></div>}
           </> : <div className="muted"><T>No workflow execution yet.</T></div>}
         </div>
       </div>
@@ -126,7 +127,7 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
         <strong><T>Open AI Alerts</T></strong>
         <div className="list">
           {alerts.map((alert) => <div className="list-item" key={alert.id}>
-            <div><strong>{label(alert.alert_type)}</strong><div className="muted">{alert.message}</div></div>
+            <div><strong>{label(alert.alert_type)}</strong><div className="muted"><T>{alert.message}</T></div></div>
             <span className="badge"><T>{label(alert.priority)}</T></span>
           </div>)}
         </div>

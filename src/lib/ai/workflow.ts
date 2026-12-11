@@ -2815,6 +2815,18 @@ export async function continueInquiryWorkflow(inquiryId: string) {
   }
 
   if (inquiry.status === 'researching') {
+    const { data: pendingResearch, error: pendingResearchError } = await supabase
+      .from('ai_executions')
+      .select('status')
+      .eq('task_key', `inquiry:${inquiryId}:stage:research`)
+      .maybeSingle();
+
+    if (pendingResearchError) throw new ToolError('TRANSIENT', pendingResearchError.message);
+    if (pendingResearch?.status === 'queued') return runStage(inquiryId, 'research');
+    if (pendingResearch?.status === 'running') {
+      return { outcome: 'already_running' as const };
+    }
+
     const { data: research } = await supabase
       .from('research_cases')
       .select('status')

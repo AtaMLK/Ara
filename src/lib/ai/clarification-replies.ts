@@ -227,7 +227,9 @@ export async function applyCustomerClarificationAnswer(input: {
   after(async () => {
     try {
       await continueInquiryWorkflow(input.inquiryId);
-      await processQueuedWorkflow(5, input.inquiryId);
+      const work = await processQueuedWorkflow(5, input.inquiryId);
+      const failed = work.results.find((stage) => stage.error);
+      if (failed) throw new Error(failed.error);
     } catch (error) {
       console.error('Clarification workflow failed', input.inquiryId, error);
       await supabase.from('ai_alerts').insert({

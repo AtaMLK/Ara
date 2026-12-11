@@ -29,7 +29,7 @@ export default async function InquiryDetailPage({params}:{params:Promise<{id:str
  const reference=getInquiryDisplayReference(inquiry.reference,null,inquiry.created_at,inquiry.current_version,inquiry.updated_at);
  const items=requestItems(inquiry.normalized_information,requirements.data??[]);
  const label=(value:string)=>value.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
- const latest=executions.data?.[0];
+ const latest=executions.data?.find(run=>run.status==='running'||run.status==='queued'||run.status==='failed')??executions.data?.[0];
  const research=executions.data?.find(run=>run.task_key.endsWith(':research')&&run.status==='succeeded');
  const researchCount=typeof research?.output_ref?.result_count==='number'?research.output_ref.result_count:null;
  const noCandidates=latest?.status==='succeeded'&&latest.output_ref?.reason==='no_supplier_candidates_supported_by_research';
@@ -55,7 +55,7 @@ export default async function InquiryDetailPage({params}:{params:Promise<{id:str
    <p>{workflowUnavailable?'Workflow status unavailable.':latest&&stage?`${label(stage)} · ${label(latest.status)}`:'No workflow has run yet.'}</p>
    {!workflowUnavailable&&<p className="muted">{researchCount!==null?`${researchCount} web results · `:''}{candidates.count??0} supplier candidates.</p>}
    {noCandidates&&<p>No supplier candidate was supported by the available research.</p>}
-   {latest?.status!=='succeeded'&&latest?.error_message&&<p className="muted">{displayText(latest.error_message.slice(0,240))}</p>}
+   {latest?.status!=='succeeded'&&latest?.error_message&&<p className="muted"><T>{displayText(latest.error_message.slice(0,240))}</T></p>}
    {question?.status==='sent'&&question.sent_at&&<p role="status"><strong><T>Email sent to customer</T></strong> · {new Date(question.sent_at).toLocaleDateString('en-GB',{timeZone:'Europe/Istanbul'})} · Awaiting reply</p>}
    {question&&<p><strong>Customer clarification</strong> {displayText(question.question)}</p>}
    <p><T>{nextAction}</T></p>
