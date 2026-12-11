@@ -11,15 +11,13 @@ function label(value: string) {
   return value.replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifications, researchCases, candidates = [], savedResults = [] }: {
+export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifications, researchCases }: {
   inquiryId: string;
   status: string;
   executions: Array<{ id: string; task_key: string; agent_id: string; status: string; attempt_count: number; error_code: string | null; error_message: string | null; created_at: string }>;
   alerts: Array<{ id: string; alert_type: string; message: string; priority: string; created_at: string }>;
   clarifications: Array<{ id: string; requirement_id: string | null; question: string; answer?: string | null; status: string; created_at: string; sent_at?: string | null; answered_at?: string | null; reminder_at?: string | null; can_remind?: boolean }>;
   researchCases: Array<{ id: string; status: string; created_at: string; completed_at?: string | null }>;
-  candidates?: Array<{ id: string; proposed_name: string; proposed_website: string | null; status: string }>;
-  savedResults?: Array<{ url: string; name: string }>;
 }) {
   const router=useRouter();
   const [busy, setBusy] = useState(false);
@@ -123,8 +121,6 @@ export function WorkflowPanel({ inquiryId, status, executions, alerts, clarifica
       {researchCases.length > 0 && <div className="detail-card">
         <strong><T>Research</T></strong>
         <div className="muted"><T>Latest case</T> · <T>{label(researchCases[0].status)}</T> · <DateText value={researchCases[0].completed_at ?? researchCases[0].created_at} /></div>
-        {candidates.length > 0 && <><strong><T>Supplier candidates</T></strong><ul>{candidates.map(item => <li key={item.id}>{item.proposed_name} · <T>{label(item.status)}</T></li>)}</ul></>}
-        {savedResults.length > 0 && <><strong><T>Saved part-number results</T></strong><ul>{savedResults.map(item => <li key={item.url}><a href={item.url} target="_blank" rel="noreferrer">{item.name}</a></li>)}</ul></>}
       </div>}
 
       {alerts.length > 0 && <div className="detail-card">

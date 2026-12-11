@@ -1073,6 +1073,65 @@ export async function updateRequirementAction(input: {
   }
 }
 
+export async function updateRfqDraftAction(input: { id: string; subject: string; body: string; originalSubject: string; originalBody: string }) {
+  try {
+    const values = z.object({
+      id: idSchema, subject: z.string().trim().min(1).max(240).regex(/^[^\r\n]+$/),
+      body: z.string().trim().min(1).max(30000), originalSubject: z.string(), originalBody: z.string(),
+    }).parse(input);
+    const { supabase } = await requireAdmin();
+    const token = values.originalSubject.match(/\bARAT-[0-9A-F]{10}\b/i)?.[0];
+    const subject = token && !values.subject.includes(token) ? values.subject + ' — ' + token : values.subject;
+    const { data, error } = await supabase.from('rfqs')
+      .update({ subject, body: values.body })
+      .eq('id', values.id).in('status', ['draft', 'pending_approval'])
+      .eq('subject', values.originalSubject).eq('body', values.originalBody)
+      .select('inquiry_id').single();
+    if (error || !data) throw new ToolError('CONFLICT', 'The draft changed. Reload the page before editing.');
+    revalidatePath('/rfqs');
+    revalidatePath('/processing');
+    revalidatePath('/inquiries/' + data.inquiry_id);
+    return { ok: true as const };
+  } catch (error) {
+    console.error('RFQ draft update failed', error);
+    return { ok: false as const };
+  }
+}
+
+export async function setSupplierVerificationAction(input: { inquiryId: string; candidateId: string; verified: boolean }) {
+  try {
+    const values = z.object({ inquiryId: idSchema, candidateId: idSchema, verified: z.boolean() }).parse(input);
+    const { supabase, user } = await requireAdmin();
+    const { data: candidate, error: candidateError } = await supabase.from('supplier_candidates')
+      .select('supplier_id').eq('id', values.candidateId).eq('inquiry_id', values.inquiryId)
+      .in('status', ['proposed', 'finalized']).single();
+    if (candidateError || !candidate?.supplier_id) throw new ToolError('NOT_FOUND', 'Supplier not found');
+    const { data: supplier, error: readError } = await supabase.from('suppliers')
+      .select('verification_status').eq('id', candidate.supplier_id)
+      .is('deleted_at', null).is('canonical_supplier_id', null).eq('identity_needs_review', false).single();
+    if (readError || !supplier) throw new ToolError('CONFLICT', 'Supplier identity requires review');
+    const status = values.verified ? 'verified' : 'unverified';
+    if (supplier.verification_status === status) return { ok: true as const };
+    const { error } = await supabase.from('suppliers')
+      .update({ verification_status: status, last_verified_at: values.verified ? new Date().toISOString() : null })
+      .eq('id', candidate.supplier_id).eq('verification_status', supplier.verification_status)
+      .is('deleted_at', null).is('canonical_supplier_id', null).eq('identity_needs_review', false).select('id').single();
+    if (error) throw error;
+    const history = await supabase.from('supplier_verification_history').insert({
+      supplier_id: candidate.supplier_id, old_status: supplier.verification_status, new_status: status,
+      changed_by: user.id, reason: 'Manual verification from inquiry',
+    });
+    if (history.error) console.error('Supplier verification history insert failed', history.error);
+    revalidatePath('/suppliers');
+    revalidatePath('/processing');
+    revalidatePath('/inquiries/' + values.inquiryId);
+    return { ok: true as const };
+  } catch (error) {
+    console.error('Supplier verification failed', error);
+    return { ok: false as const };
+  }
+}
+
 export async function approveRfqAction(rfqId: string) {
   try {
     const parsed = idSchema.parse(rfqId);

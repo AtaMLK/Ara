@@ -791,5 +791,14 @@
   "Saved part-number results": "Kaydedilen parça numarası sonuçları",
   "Supplier candidates": "Tedarikçi adayları",
   "No Supplier Candidates": "Tedarikçi adayı bulunamadı",
-  "Supplier discovery found no supplier candidate supported by the current research evidence. No RFQ was queued.": "Mevcut araştırma sonuçlarıyla tedarikçi adayı kaydedilemedi. Fiyat talebi hazırlanmadı."
+  "Supplier discovery found no supplier candidate supported by the current research evidence. No RFQ was queued.": "Mevcut araştırma sonuçlarıyla tedarikçi adayı kaydedilemedi. Fiyat talebi hazırlanmadı.",
+  "Supplier RFQs": "Tedarikçi fiyat talepleri",
+  "Email body": "E-posta metni",
+  "Save draft": "Taslağı kaydet",
+  "Edit draft": "Taslağı düzenle",
+  "Mark verified": "Doğrulandı olarak işaretle",
+  "Mark unverified": "Doğrulanmadı olarak işaretle",
+  "Could not update supplier verification.": "Tedarikçi doğrulaması güncellenemedi.",
+  "Could not save the draft. Reload the page and try again.": "Taslak kaydedilemedi. Sayfayı yenileyip tekrar deneyin.",
+  "No RFQs found.": "Fiyat talebi bulunamadı."
 }

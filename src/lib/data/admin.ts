@@ -116,20 +116,21 @@ export async function listSuppliers(search?: string, status?: string, quality = 
   return data ?? [];
 }
 
-export async function listRfqs(search?: string, status?: string) {
+export async function listRfqs(search?: string, status?: string, inquiryId?: string) {
   const { supabase } = await requireAdminPage();
   let query = supabase
     .from('rfqs')
-    .select('id,rfq_code,status,subject,recipient_email,created_at,sent_at,inquiries(reference,title,created_at,current_version,updated_at),suppliers(legal_name)')
+    .select('id,inquiry_id,rfq_code,status,subject,body,recipient_email,created_at,sent_at,inquiries(reference,title,created_at,current_version,updated_at),suppliers(legal_name)')
     .order('created_at', { ascending: false })
     .limit(100);
 
+  if (inquiryId) query = query.eq('inquiry_id', inquiryId);
   if (status && status !== 'all') query = query.eq('status', status);
   if (search?.trim()) query = query.ilike('subject', `%${search.trim()}%`);
 
   const { data, error } = await query;
   if (error) throw error;
-  return (data??[]).map(row=>{const inquiry=oneRelated(row.inquiries);return {...row,subject:displayText(row.subject),inquiries:inquiry?{...inquiry,reference:getInquiryDisplayReference(inquiry.reference,null,inquiry.created_at,inquiry.current_version,inquiry.updated_at)}:null,suppliers:oneRelated(row.suppliers)};});
+  return (data??[]).map(row=>{const inquiry=oneRelated(row.inquiries);return {...row,inquiries:inquiry?{...inquiry,reference:getInquiryDisplayReference(inquiry.reference,null,inquiry.created_at,inquiry.current_version,inquiry.updated_at)}:null,suppliers:oneRelated(row.suppliers)};});
 }
 
 export async function listCustomerQuotes(search?: string, status?: string) {

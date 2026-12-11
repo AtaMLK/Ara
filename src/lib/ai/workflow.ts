@@ -1895,10 +1895,9 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
         }
 
         const rfqToken = `ARAT-${crypto.randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`;
-        const subject = `RFQ — ${inquiry?.reference ?? inquiryId} — ${rfqToken}`;
+        const modelLabel = (requirements ?? []).filter((item) => item.type === 'model_part_number').map((item) => item.value).join(', ');
+        const subject = `Request for quotation${modelLabel ? ' — ' + modelLabel.slice(0, 100) : ''} — ${rfqToken}`;
         const body = [
-          `RFQ Reference: ${inquiry?.reference ?? inquiryId}`,
-          `RFQ Correlation Token: ${rfqToken}`,
           `Dear ${supplier.legal_name} team,`,
           '',
           'We would like to request your quotation for the following requirements:',
