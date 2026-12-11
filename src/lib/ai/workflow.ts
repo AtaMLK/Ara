@@ -2560,7 +2560,8 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           const identifier = model ? primaryQueries[index] : [brand, product].filter(Boolean).join(' ');
           return [identifier + ' distributor', identifier + ' manufacturer'];
         });
-        const focusedQueries = [...new Set([...primaryQueries, ...commercialQueries])].slice(0, 12);
+        const catalogQueries = primaryQueries.map((query) => ['site:aryaautomation.com', query].join(' '));
+        const focusedQueries = [...new Set([...catalogQueries, ...primaryQueries, ...commercialQueries])].slice(0, 12);
 
         const resultBatches = await Promise.all(
           focusedQueries.map((supplierSearchQuery) =>
