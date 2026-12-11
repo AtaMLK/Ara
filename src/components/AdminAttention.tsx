@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import NotificationLink from './NotificationLink';
 import {useEffect,useState,useCallback,useRef} from 'react';
 import {usePathname,useRouter} from 'next/navigation';
 import {notificationHref,type AdminAttention as Attention} from '@/lib/notifications';
@@ -43,7 +44,7 @@ export default function AdminAttention({mode='compact'}:{mode?:'compact'|'center
      <div className="attention-popover-heading"><strong>Unread notifications</strong><button type="button" className="text-button" onClick={close} aria-label="Close notifications">×</button></div>
      {error&&<p role="status">{error} <button type="button" onClick={()=>void refresh()}>Retry</button></p>}
      {data?.notifications.map(item=><div className="attention-notification" key={item.id}>
-      <Link href={notificationHref(item.action_url)} onClick={close}><strong>{item.title}</strong></Link>
+      <NotificationLink id={item.id} href={notificationHref(item.action_url)} onRead={close}><strong>{item.title}</strong></NotificationLink>
       <button type="button" className="text-button" onClick={async()=>{
        try{const response=await fetch('/api/admin/attention',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id})});if(!response.ok){const result=await response.json();throw new Error(result.error||'Could not mark notification as read.');}await refresh();window.dispatchEvent(new Event('arat:notifications-changed'));}
        catch(error){setError(error instanceof Error?error.message:'Could not mark notification as read.');}

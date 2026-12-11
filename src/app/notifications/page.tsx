@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import NotificationLink from '@/components/NotificationLink';
 import AdminAttention from '@/components/AdminAttention';
 import { notificationHref } from '@/lib/notifications';
 import { listNotifications,listAttentionRecords } from '@/lib/data/admin';
@@ -24,7 +25,7 @@ export default async function NotificationsPage({searchParams}:{searchParams:Pro
           <div className="row header"><div>Notification</div><div>Category</div><div>Priority</div><div>Created</div></div>
           {items.length === 0 ? <div className="empty">No notifications yet.</div> : items.map((item) => (
             <div className={`row notification-row ${!view&&!item.read_at?'is-unread':''}`} key={item.id}>
-              <div><Link href={notificationHref(item.action_url)}><strong>{item.title}</strong>{!view&&!item.read_at&&<span className="badge">Unread</span>}</Link><div className="muted">{item.message}</div></div>
+              <div>{!view&&!item.read_at?<NotificationLink id={item.id} href={notificationHref(item.action_url)}><strong>{item.title}</strong> <span className="badge">Unread</span></NotificationLink>:<Link href={notificationHref(item.action_url)}><strong>{item.title}</strong></Link>}<div className="muted">{item.message}</div></div>
               <div><span className="badge">{label(item.category)}</span></div>
               <div><span className="badge">{label(item.priority)}</span></div>
               <div>{new Date(item.created_at).toLocaleDateString('en-GB')}</div>
