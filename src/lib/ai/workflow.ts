@@ -2503,26 +2503,24 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           .order('created_at', { ascending: true });
 
         const confirmedRequirements = requirements ?? [];
-        const productItems = confirmedRequirements
-          .filter((item) => item.type === 'product')
-          .map((product) => {
-            const related = confirmedRequirements
-              .filter((item) =>
-                item.source_ref === product.source_ref &&
-                (item.type === 'specification' || item.type === 'model_part_number')
-              )
-              .map((item) => item.value)
-              .filter((value) => value && value.trim() && value.trim().toLowerCase() !== 'null');
+        const products = confirmedRequirements.filter((item) => item.type === 'product');
+        const productItems = products.map((product) => {
+          const related = confirmedRequirements.filter((item) =>
+            product.source_ref
+              ? item.source_ref === product.source_ref
+              : products.length === 1 && !item.source_ref,
+          );
+          const brand = related
+            .filter((item) => item.type === 'specification')
+            .map((item) => item.value.trim().match(/^brand\s*:\s*(.+)$/i)?.[1])
+            .find(Boolean);
+          const model = related
+            .filter((item) => item.type === 'model_part_number')
+            .map((item) => item.value.trim())
+            .find((value) => value && value.toLowerCase() !== 'null');
 
-            const brand = related.find((value) => /brand\\s*:/i.test(value))?.replace(/^brand\\s*:\\s*/i, '').trim();
-            const model = related.find((value) => !/brand\\s*:/i.test(value))?.trim();
-
-            return {
-              product: product.value.trim(),
-              brand,
-              model,
-            };
-          });
+          return { product: product.value.trim(), brand, model };
+        });
 
         if (productItems.length === 0) {
           throw new ToolError(
@@ -2531,20 +2529,16 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           );
         }
 
-        // Do not send one overloaded query such as
-        // "temperature sensor Hansford HS-210 ... manufacturer supplier distributor official".
-        // Search engines often interpret that as a generic information query and return
-        // unrelated technical pages. Use a few focused commercial queries per item instead.
-        const focusedQueries = productItems.flatMap(({ product, brand, model }) => {
-          const queries = [
-            [product, model].filter(Boolean).join(' '),
-            [brand, model, product].filter(Boolean).join(' '),
-            [brand, product, 'manufacturer'].filter(Boolean).join(' '),
-            model ? `${model} supplier distributor` : '',
-            [brand, product, 'official distributor'].filter(Boolean).join(' '),
-          ];
-          return [...new Set(queries.map((query) => query.trim()).filter(Boolean))];
-        }).slice(0, 12);
+        // Give each item its own primary query before spending the query budget
+        // on manufacturer and distributor lookups.
+        const primaryQueries = productItems.map(({ product, brand, model }) =>
+          model ? '"' + model.replaceAll('"', '') + '"' : [brand, product].filter(Boolean).join(' '),
+        );
+        const commercialQueries = productItems.flatMap(({ product, brand, model }, index) => {
+          const identifier = model ? primaryQueries[index] : [brand, product].filter(Boolean).join(' ');
+          return [identifier + ' distributor', identifier + ' manufacturer'];
+        });
+        const focusedQueries = [...new Set([...primaryQueries, ...commercialQueries])].slice(0, 12);
 
         const resultBatches = await Promise.all(
           focusedQueries.map((supplierSearchQuery) =>
