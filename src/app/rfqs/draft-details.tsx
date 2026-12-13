@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { DateText, T } from '@/components/language';
 import { updateRfqDraftAction } from '@/app/actions';
-import { ApproveRfqButton, SendRfqButton } from './approve-button';
+import { SendRfqButton } from './approve-button';
 
-type Rfq = {
+export type Rfq = {
   id: string; inquiry_id: string; subject: string; body: string; status: string;
   recipient_email: string | null; created_at: string;
   suppliers: { legal_name: string } | null;
@@ -56,8 +56,7 @@ export function RfqDraftDetails({ item, showInquiryLink = true }: { item: Rfq; s
       <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.body}</p>
       <div className="topbar-actions">
         {editable && <button type="button" className="secondary-button" onClick={() => { setError(false); setEditing(true); }}><T>Edit draft</T></button>}
-        {item.status === 'pending_approval' && <ApproveRfqButton id={item.id} />}
-        {item.status === 'approved' && <SendRfqButton id={item.id} />}
+        {['pending_approval', 'approved'].includes(item.status) && <SendRfqButton id={item.id} inquiryId={item.inquiry_id} approved={item.status === 'approved'} />}
       </div>
     </>}
   </details>;

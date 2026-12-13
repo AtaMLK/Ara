@@ -57,6 +57,7 @@ export async function pollImapInbox() {
   let processed = 0;
   let skipped = 0;
   let failed = 0;
+  const supplierInquiries = new Set<string>();
 
   await client.connect();
 
@@ -64,12 +65,12 @@ export async function pollImapInbox() {
     const lock = await client.getMailboxLock(mailbox);
 
     try {
-      for await (const message of client.fetch(
-        { seen: false },
-        { uid: true, source: true, internalDate: true },
-      )) {
+      const unread = await client.search({ seen: false }, { uid: true });
+      // Run one UID fetch at a time so flag updates never run inside a fetch iterator.
+      for (const uid of (unread || []).slice(0, 25)) {
         try {
-          if (!message.source) {
+          const message = await client.fetchOne(String(uid), { uid: true, source: true, internalDate: true }, { uid: true });
+          if (!message || !message.source) {
             failed += 1;
             continue;
           }
@@ -110,6 +111,8 @@ export async function pollImapInbox() {
           const result = await processInboundEmail({
             providerMessageId: messageId,
             messageId,
+            inReplyTo: parsed.inReplyTo,
+            references: typeof parsed.references === 'string' ? [parsed.references] : parsed.references,
             from: toSingleAddress(parsed.from),
             to: toAddressList(parsed.to),
             cc: toAddressList(parsed.cc),
@@ -122,13 +125,14 @@ export async function pollImapInbox() {
             attachments,
           });
 
-          await client.messageFlagsAdd(message.uid, ['\\Seen']);
+          if (result.type === 'supplier_rfq_reply' && result.inquiryId) supplierInquiries.add(result.inquiryId);
+          await client.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true });
           if (result.duplicate) skipped += 1;
           else processed += 1;
         } catch (error) {
           failed += 1;
           console.error('IMAP message processing failed', {
-            uid: message.uid,
+            uid,
             error: error instanceof Error ? error.message : String(error),
           });
           // Failed messages remain unseen so the next poll can retry them.
@@ -141,5 +145,5 @@ export async function pollImapInbox() {
     await client.logout().catch(() => undefined);
   }
 
-  return { ok: true, processed, skipped, failed };
+  return { ok: true, processed, skipped, failed, supplierInquiries: [...supplierInquiries] };
 }

@@ -1,26 +1,38 @@
 'use client';
 
 import { useState } from 'react';
-import { approveRfqAction, sendRfqAction } from '@/app/actions';
+import { useRouter } from 'next/navigation';
+import { approveAndSendSelectedRfqsAction, sendRfqAction } from '@/app/actions';
+import { T, useI18n } from '@/components/language';
 
-export function ApproveRfqButton({ id }: { id: string }) {
+export function SendRfqButton({ id, inquiryId, approved }: { id: string; inquiryId: string; approved: boolean }) {
+  const router = useRouter();
+  const { t } = useI18n();
   const [loading, setLoading] = useState(false);
-  async function approve() {
-    if (!window.confirm('Approve this RFQ?')) return;
-    setLoading(true);
-    try { await approveRfqAction(id); window.location.reload(); }
-    catch { setLoading(false); }
-  }
-  return <button className="primary-button" onClick={approve} disabled={loading}>{loading ? 'Approving…' : 'Approve'}</button>;
-}
+  const [failed, setFailed] = useState(false);
 
-export function SendRfqButton({ id }: { id: string }) {
-  const [loading, setLoading] = useState(false);
   async function send() {
-    if (!window.confirm('Send this RFQ to the supplier now?')) return;
+    if (!window.confirm(t('Send this RFQ to the supplier now?'))) return;
     setLoading(true);
-    try { await sendRfqAction(id); window.location.reload(); }
-    catch { setLoading(false); }
+    setFailed(false);
+    try {
+      if (approved) await sendRfqAction(id);
+      else {
+        const result = await approveAndSendSelectedRfqsAction({ inquiryId, rfqIds: [id] });
+        setFailed(result.failed.length > 0);
+      }
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+      router.refresh();
+    }
   }
-  return <button className="secondary-button" onClick={send} disabled={loading}>{loading ? 'Sending…' : 'Send email'}</button>;
+
+  return <>
+    <button type="button" className="primary-button" onClick={send} disabled={loading}>
+      <T>{loading ? 'Sending…' : approved ? 'Send email' : 'Approve and send'}</T>
+    </button>
+    {failed && <span role="alert"><T>Could not send the RFQ. Check its status before retrying.</T></span>}
+  </>;
 }

@@ -44,7 +44,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
           <div className="section-head"><h2>Commercial control</h2></div>
           <p className="muted">Confirm all prices before sending.</p>
           <div className="quote-control-note">
-            <strong>{quote.confirmedItemCount}/{quote.items.length}</strong> prices confirmed
+            <strong>{quote.confirmedItemCount}/{quote.items.filter((item) => item.is_selected).length}</strong> selected prices confirmed
           </div>
         </div>
       </section>

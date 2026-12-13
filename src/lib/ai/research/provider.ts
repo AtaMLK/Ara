@@ -34,7 +34,7 @@ class SerperResearchProvider implements ResearchProvider {
       q: input.query,
       hl: 'en',
       num: limit,
-      ...(input.country ? { location: input.country } : {}),
+      ...(input.country ? { gl: input.country, hl: input.country === 'tr' ? 'tr' : 'en' } : {}),
     };
 
     const response = await fetch('https://google.serper.dev/search', {
@@ -90,6 +90,7 @@ class SerperResearchProvider implements ResearchProvider {
         evidence: {
           provider: 'serper',
           query: input.query,
+          ...(input.country ? { search_country: input.country } : {}),
           position: item.position,
           title: item.title,
           url: item.link,

@@ -17,6 +17,8 @@ function render(data,mode='center'){
   if(name==='next/navigation')return {usePathname:()=>'/quotes',useRouter:()=>({refresh(){}})};
   if(name==='next/link')return {__esModule:true,default:({children,prefetch,...props})=>React.createElement('a',props,children)};
   if(name==='@/lib/notifications')return {notificationHref};
+  if(name==='@/components/language')return {T:({children})=>children,useI18n:()=>({t:value=>value})};
+  if(name==='./NotificationLink')return {__esModule:true,default:({href,children})=>React.createElement('a',{href},children)};
   return require(name);
  };
  vm.runInNewContext(code,{module:mod,exports:mod.exports,require:mockedRequire});

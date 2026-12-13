@@ -18,6 +18,10 @@ async function resolveAttachments(attachments: EmailAttachment[] = []) {
   }> = [];
 
   for (const attachment of attachments) {
+    if ('content' in attachment) {
+      resolved.push({ filename: attachment.fileName, content: attachment.content, contentType: attachment.mimeType });
+      continue;
+    }
     const { data, error } = await supabase.storage
       .from('supplier-email-attachments')
       .download(attachment.storagePath);

@@ -10,6 +10,9 @@ import { continueInquiryWorkflow, processQueuedWorkflow, startInquiryWorkflow } 
 import { getEmailProvider } from '@/lib/email/provider';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { applyCustomerClarificationAnswer } from '@/lib/ai/clarification-replies';
+import { prepareSelectedSupplierRfqs } from '@/lib/suppliers/rfq-drafts';
+import { buildQuotePdf } from '@/lib/quotes/quote-pdf';
+import { quoteDisplayReference } from '@/lib/ui/display-text';
 
 const idSchema = z.string().uuid();
 
@@ -1073,6 +1076,67 @@ export async function updateRequirementAction(input: {
   }
 }
 
+export async function prepareSupplierRfqsAction(input: { inquiryId: string; candidateIds: string[]; includeArya: boolean }) {
+  const values = z.object({ inquiryId: idSchema, candidateIds: z.array(idSchema).max(100), includeArya: z.boolean() }).parse(input);
+  const { user } = await requireAdmin();
+  if (!values.candidateIds.length && !values.includeArya) return { rfqIds: [], issues: [] };
+  const result = await prepareSelectedSupplierRfqs(values, user.id);
+  revalidatePath(`/inquiries/${values.inquiryId}`);
+  revalidatePath('/processing');
+  revalidatePath('/rfqs');
+  return result;
+}
+
+export async function getSupplierReplyAttachmentAction(input: { inquiryId: string; responseId: string; index: number }) {
+  const values = z.object({ inquiryId: idSchema, responseId: idSchema, index: z.number().int().nonnegative() }).parse(input);
+  await requireAdmin();
+  const supabase = createSupabaseAdminClient();
+  const { data, error } = await supabase.from('supplier_responses').select('attachments')
+    .eq('id', values.responseId).eq('inquiry_id', values.inquiryId).single();
+  const attachment = Array.isArray(data?.attachments) ? data.attachments[values.index] : null;
+  const prefix = `${values.inquiryId}/supplier-responses/`;
+  if (error || !attachment || typeof attachment.storagePath !== 'string' || !attachment.storagePath.startsWith(prefix)) {
+    throw new ToolError('NOT_FOUND', 'Supplier reply attachment not found');
+  }
+  const name = typeof attachment.fileName === 'string' ? attachment.fileName : 'attachment';
+  const signed = await supabase.storage.from('supplier-email-attachments').createSignedUrl(attachment.storagePath, 60, { download: name });
+  if (signed.error || !signed.data) throw new ToolError('TRANSIENT', 'Could not download the attachment');
+  return { url: signed.data.signedUrl };
+}
+
+export async function removeInquirySupplierAction(input: { inquiryId: string; candidateId: string }) {
+  const values = z.object({ inquiryId: idSchema, candidateId: idSchema }).parse(input);
+  const { user } = await requireAdmin();
+  const supabase = createSupabaseAdminClient();
+  const { data: candidate, error: readError } = await supabase.from('supplier_candidates').select('id,supplier_id')
+    .eq('id', values.candidateId).eq('inquiry_id', values.inquiryId).single();
+  if (readError || !candidate) throw new ToolError('NOT_FOUND', 'Supplier candidate not found');
+
+  if (candidate.supplier_id) {
+    const cancellation = await supabase.from('rfqs').update({
+      status: 'cancelled', cancelled_at: new Date().toISOString(), cancelled_by: user.id,
+      cancellation_reason: 'Supplier removed from inquiry by admin',
+    }).eq('inquiry_id', values.inquiryId).eq('supplier_id', candidate.supplier_id).in('status', ['draft', 'pending_approval', 'approved']);
+    if (cancellation.error) throw new ToolError('CONFLICT', 'Could not cancel the unsent RFQs for this supplier');
+  }
+
+  let update = supabase.from('supplier_candidates').update({ status: 'admin_removed' })
+    .eq('inquiry_id', values.inquiryId).in('status', ['proposed', 'finalized']);
+  update = candidate.supplier_id ? update.eq('supplier_id', candidate.supplier_id) : update.eq('id', candidate.id);
+  const { error } = await update;
+  if (error) throw new ToolError('CONFLICT', 'Could not remove supplier from inquiry');
+
+  await supabase.from('timeline_events').insert({
+    inquiry_id: values.inquiryId, actor_type: 'admin', actor_user_id: user.id, visibility: 'admin',
+    event_type: 'supplier_candidate_removed', metadata: { candidate_id: candidate.id, supplier_id: candidate.supplier_id },
+  });
+  revalidatePath(`/inquiries/${values.inquiryId}`);
+  revalidatePath('/processing');
+  revalidatePath('/rfqs');
+  revalidatePath('/suppliers');
+  return { ok: true as const };
+}
+
 export async function updateRfqDraftAction(input: { id: string; subject: string; body: string; originalSubject: string; originalBody: string }) {
   try {
     const values = z.object({
@@ -1265,6 +1329,34 @@ export async function sendRfqAction(rfqId: string) {
   } catch (error) {
     fail(error);
   }
+}
+
+export async function approveAndSendSelectedRfqsAction(input: { inquiryId: string; rfqIds: string[] }) {
+  const { inquiryId, rfqIds } = z.object({ inquiryId: idSchema, rfqIds: z.array(idSchema).min(1).max(30) }).parse(input);
+  await requireAdmin();
+  const supabase = createSupabaseAdminClient();
+  const ids = [...new Set(rfqIds)];
+  const { data: rfqs, error } = await supabase.from('rfqs').select('id,supplier_id,status').eq('inquiry_id', inquiryId).in('id', ids);
+  if (error || rfqs?.length !== ids.length) throw new ToolError('NOT_FOUND', 'RFQ selection changed');
+
+  const sent: string[] = [];
+  const failed: string[] = [];
+  for (const rfq of rfqs) {
+    if (['sent', 'completed'].includes(rfq.status)) continue;
+    try {
+      await requireSendableSupplier(rfq.supplier_id);
+      if (rfq.status === 'pending_approval') await approveRfqAction(rfq.id);
+      await sendRfqAction(rfq.id);
+      sent.push(rfq.id);
+    } catch (error) {
+      console.error('Selected supplier RFQ failed', rfq.id, error);
+      failed.push(rfq.id);
+    }
+  }
+  revalidatePath(`/inquiries/${inquiryId}`);
+  revalidatePath('/processing');
+  revalidatePath('/rfqs');
+  return { sent, failed };
 }
 
 export async function createExchangeRateAction(input: {
@@ -1616,21 +1708,35 @@ export async function updateCustomerQuoteDetailsAction(input: {
   } catch(error) { fail(error); }
 }
 
-export async function confirmCustomerQuoteItemPriceAction(itemId: string, unitPrice: number) {
+export async function selectCustomerQuoteOfferAction(itemId: string) {
+  const id = idSchema.parse(itemId);
+  await requireAdmin();
+  const supabase = createSupabaseAdminClient();
+  const { data: item, error: readError } = await supabase.from('customer_quote_items').select('customer_quote_id').eq('id', id).single();
+  if (readError || !item) throw new ToolError('NOT_FOUND', 'Offer not found');
+  const { error } = await supabase.rpc('select_customer_quote_offer', { p_item_id: id });
+  if (error) throw new ToolError('CONFLICT', error.message);
+  revalidatePath('/quotes');
+  revalidatePath('/quotes/' + item.customer_quote_id);
+  return { ok: true };
+}
+
+export async function confirmCustomerQuoteItemPriceAction(itemId: string, unitPrice: number, options?: { deliveryText?: string; markupPercent?: number }) {
   try {
     const parsed = idSchema.parse(itemId);
+    const fields = z.object({ deliveryText: z.string().trim().max(1200).optional(), markupPercent: z.number().finite().nonnegative().optional() }).parse(options ?? {});
     if (!Number.isFinite(unitPrice) || unitPrice < 0) throw new ToolError('VALIDATION', 'Customer price must be a non-negative number');
     const { supabase } = await requireAdmin();
     const { data: item, error: itemError } = await supabase
       .from('customer_quote_items')
-      .select('id,customer_quote_id,unit_price,price_status')
+      .select('id,customer_quote_id,unit_price,price_status,supplier_cost,supplier_currency,exchange_rate_id,price_calculation')
       .eq('id', parsed)
       .single();
     if (itemError || !item) throw new ToolError('NOT_FOUND', 'Quote item not found');
 
     const { data: quote, error: quoteError } = await supabase
       .from('customer_quotes')
-      .select('id,status')
+      .select('id,status,currency')
       .eq('id', item.customer_quote_id)
       .single();
     if (quoteError || !quote) throw new ToolError('NOT_FOUND', 'Customer quote not found');
@@ -1638,9 +1744,21 @@ export async function confirmCustomerQuoteItemPriceAction(itemId: string, unitPr
       throw new ToolError('CONFLICT', 'Only Draft or Pending Approval quotes can have their prices edited');
     }
 
+    const calculation = item.price_calculation ?? {};
+    const exchangeRate = item.supplier_currency === quote.currency ? 1 : item.exchange_rate_id ? Number(calculation.exchange_rate) : 0;
+    if (fields.markupPercent != null) {
+      const expected = Math.round(Number(item.supplier_cost) * exchangeRate * (1 + fields.markupPercent / 100) * 100) / 100;
+      if (item.supplier_cost == null || exchangeRate <= 0 || expected !== unitPrice) {
+        throw new ToolError('VALIDATION', 'Review the supplier cost and conversion rate before applying a markup.');
+      }
+    }
     const { data, error } = await supabase
       .from('customer_quote_items')
-      .update({ unit_price: unitPrice, price_status: 'admin_confirmed' })
+      .update({
+        unit_price: unitPrice, price_status: 'admin_confirmed',
+        ...(fields.deliveryText === undefined ? {} : { delivery_text: fields.deliveryText || null }),
+        price_calculation: { ...calculation, admin_markup_percent: fields.markupPercent ?? null },
+      })
       .eq('id', parsed)
       .select('id,customer_quote_id')
       .single();
@@ -1665,20 +1783,30 @@ export async function confirmCustomerQuoteItemPriceAction(itemId: string, unitPr
   }
 }
 
+function confirmedQuoteSelection<T extends { is_selected: boolean; price_status: string; price_calculation: Record<string, unknown> | null }>(items: T[]) {
+  const selected = items.filter((item) => item.is_selected);
+  const ref = (item: T) => typeof item.price_calculation?.source_ref === 'string' ? item.price_calculation.source_ref : '';
+  const groups = new Set(items.map(ref).filter(Boolean));
+  if (!selected.length || [...groups].some((group) => selected.filter((item) => ref(item) === group).length !== 1)) {
+    throw new ToolError('APPROVAL_REQUIRED', 'Select one supplier offer for each quoted item.');
+  }
+  if (selected.some((item) => item.price_status !== 'admin_confirmed')) {
+    throw new ToolError('APPROVAL_REQUIRED', 'Confirm every selected selling price.');
+  }
+  return selected;
+}
+
 export async function requestQuoteApprovalAction(quoteId: string) {
   try {
     const parsed = idSchema.parse(quoteId);
     const { supabase } = await requireAdmin();
     const { data: pendingItems, error: itemError } = await supabase
       .from('customer_quote_items')
-      .select('id,price_status')
+      .select('id,price_status,is_selected,price_calculation')
       .eq('customer_quote_id', parsed);
 
     if (itemError) throw new ToolError('TRANSIENT', itemError.message);
-    if (!pendingItems?.length) throw new ToolError('CONFLICT', 'Quote must contain at least one item');
-    if (pendingItems.some((item) => item.price_status !== 'admin_confirmed')) {
-      throw new ToolError('APPROVAL_REQUIRED', 'Every customer quote item price must be confirmed by Admin');
-    }
+    confirmedQuoteSelection(pendingItems ?? []);
 
     const { data, error } = await supabase.from('customer_quotes')
       .update({ status: 'pending_approval' })
@@ -1713,7 +1841,7 @@ export async function approveCustomerQuoteAction(quoteId: string) {
 
     const { data: quote, error: quoteError } = await supabase
       .from('customer_quotes')
-      .select('id,inquiry_id,reference,revision_number,status,currency,valid_until,subject,body,customer_id')
+      .select('id,inquiry_id,reference,display_reference,revision_number,status,currency,valid_until,subject,body,customer_id,updated_at')
       .eq('id', parsed)
       .single();
 
@@ -1721,14 +1849,15 @@ export async function approveCustomerQuoteAction(quoteId: string) {
     if (quote.status !== 'pending_approval') throw new ToolError('CONFLICT', 'Quote is not awaiting approval');
     if(quote.valid_until&&quote.valid_until<new Date().toISOString().slice(0,10))throw new ToolError('VALIDATION','Update the expired quotation validity before sending.');
 
-    const { data: pendingItems, error: itemError } = await supabase
+    const { data: allItems, error: itemError } = await supabase
       .from('customer_quote_items')
-      .select('id,description,model,product_id,quantity,unit_price,total,price_status,supplier_products(product_name,model_part_number)')
+      .select('id,description,model,delivery_text,product_id,quantity,unit_price,total,price_status,is_selected,price_calculation,supplier_products(product_name,model_part_number)')
       .eq('customer_quote_id', parsed)
       .order('created_at', { ascending: true });
 
     if (itemError) throw new ToolError('TRANSIENT', itemError.message);
-    if (!pendingItems?.length || pendingItems.some((item) => item.price_status !== 'admin_confirmed' || item.unit_price==null || !Number.isFinite(Number(item.unit_price)) || Number(item.unit_price)<0 || !Number.isFinite(Number(item.quantity)) || Number(item.quantity)<=0)) {
+    const pendingItems = confirmedQuoteSelection(allItems ?? []);
+    if (pendingItems.some((item) => item.unit_price==null || !Number.isFinite(Number(item.unit_price)) || Number(item.unit_price)<0 || !Number.isFinite(Number(item.quantity)) || Number(item.quantity)<=0)) {
       throw new ToolError('APPROVAL_REQUIRED', 'Every customer quote item price must be confirmed by Admin');
     }
 
@@ -1767,80 +1896,52 @@ export async function approveCustomerQuoteAction(quoteId: string) {
     }
 
     const customerName = customer.company_name || customer.name || 'Customer';
-    const quoteUrl = `${appUrl.replace(/\/$/, '')}/customer/inquiries/${quote.inquiry_id}`;
-    const subject = quote.subject?.trim() || `ARAT quotation — ${quote.reference}`;
-
-    const rows = pendingItems.map((item) => {
+    const quoteUrl = `${appUrl.replace(/\/$/, '')}/customer/quotes/${quote.inquiry_id}?revision=${quote.id}`;
+    const reference = quoteDisplayReference(quote.reference, quote.display_reference);
+    const subject = quote.subject?.trim() || `Quotation ${reference}`;
+    const defaultBody = `Dear ${customerName},\n\nThank you for your inquiry. Please find our quotation attached.\n\nKind regards,\nPurchase Department`;
+    const savedBody = quote.body?.trim();
+    const message = savedBody && !savedBody.includes('This quotation is a draft and requires Admin price confirmation and approval before it can be sent.')
+      ? savedBody : defaultBody;
+    const lines = pendingItems.map((item) => {
       const product = Array.isArray(item.supplier_products) ? item.supplier_products[0] : item.supplier_products;
-      const productName = item.description || product?.product_name || item.model || product?.model_part_number || 'Quoted item';
-      const model = (item.model || product?.model_part_number) ? `<div style="color:#6b7280;font-size:12px">${escapeHtml(item.model || product?.model_part_number)}</div>` : '';
-      return `<tr>
-        <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb">${escapeHtml(productName)}${model}</td>
-        <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right">${escapeHtml(item.quantity)}</td>
-        <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right">${escapeHtml(item.unit_price.toFixed ? item.unit_price.toFixed(2) : item.unit_price)} ${escapeHtml(quote.currency)}</td>
-        <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right">${escapeHtml(item.total.toFixed ? item.total.toFixed(2) : item.total)} ${escapeHtml(quote.currency)}</td>
-      </tr>`;
-    }).join('');
-
-    const grandTotal = pendingItems.reduce((sum, item) => sum + Number(item.total || 0), 0);
-    const safeName = escapeHtml(customerName);
-    const safeBody = escapeHtml(quote.body || '').replaceAll('\n', '<br />');
-    const validUntil = quote.valid_until
-      ? `<p><strong>Valid until:</strong> ${escapeHtml(quote.valid_until)}</p>`
-      : '';
-
-    const html = `<!doctype html>
-<html>
-  <body style="margin:0;background:#f7f8fa;font-family:Arial,sans-serif;color:#17202a;line-height:1.6">
-    <div style="max-width:720px;margin:0 auto;padding:32px 20px">
-      <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:28px">
-        <h2 style="margin-top:0">Quotation ${escapeHtml(quote.reference)}</h2>
-        <p>Hello ${safeName},</p>
-        <p>Please find our quotation below.</p>
-        ${safeBody ? `<p>${safeBody}</p>` : ''}
-        <table style="width:100%;border-collapse:collapse;margin:24px 0;font-size:14px">
-          <thead>
-            <tr>
-              <th style="text-align:left;padding:10px 8px;border-bottom:2px solid #d1d5db">Item</th>
-              <th style="text-align:right;padding:10px 8px;border-bottom:2px solid #d1d5db">Qty</th>
-              <th style="text-align:right;padding:10px 8px;border-bottom:2px solid #d1d5db">Unit price</th>
-              <th style="text-align:right;padding:10px 8px;border-bottom:2px solid #d1d5db">Total</th>
-            </tr>
-          </thead>
+      return {
+        product: item.description || product?.product_name || item.model || product?.model_part_number || 'Quoted item',
+        model: item.model || product?.model_part_number,
+        quantity: Number(item.quantity),
+        unitPrice: Number(item.unit_price),
+        total: Number(item.quantity) * Number(item.unit_price),
+        delivery: item.delivery_text,
+      };
+    });
+    const currency = quote.currency;
+    const money = (amount: number) => amount.toFixed(2) + ' ' + currency;
+    const grandTotal = lines.reduce((sum, item) => sum + item.total, 0);
+    const rows = lines.map((line) => `<tr>
+        <td style="padding:10px;border-bottom:1px solid #e5e7eb">${escapeHtml(line.product)}${line.model && line.model !== line.product ? '<br />' + escapeHtml(line.model) : ''}
+          ${line.delivery ? '<br />' + escapeHtml(line.delivery).replaceAll('\n', '<br />') : ''}</td>
+        <td style="padding:10px;text-align:right">${line.quantity}</td>
+        <td style="padding:10px;text-align:right">${escapeHtml(money(line.unitPrice))}</td>
+        <td style="padding:10px;text-align:right">${escapeHtml(money(line.total))}</td>
+      </tr>`).join('');
+    const html = `<!doctype html><html><body style="margin:0;background:#f7f8fa;font-family:Arial,sans-serif;color:#17202a;line-height:1.6">
+      <div style="max-width:720px;margin:auto;padding:28px;background:#fff">
+        <h2>Quotation ${escapeHtml(reference)}</h2>
+        <p>${escapeHtml(message).replaceAll('\n', '<br />')}</p>
+        <table style="width:100%;border-collapse:collapse" cellpadding="6">
+          <thead><tr><th align="left">Item</th><th align="right">Qty</th><th align="right">Unit price</th><th align="right">Total</th></tr></thead>
           <tbody>${rows}</tbody>
-          <tfoot>
-            <tr>
-              <td colspan="3" style="padding:14px 8px;text-align:right;font-weight:700">Total</td>
-              <td style="padding:14px 8px;text-align:right;font-weight:700">${grandTotal.toFixed(2)} ${escapeHtml(quote.currency)}</td>
-            </tr>
-          </tfoot>
         </table>
-        ${validUntil}
-        <p><a href="${quoteUrl}" style="display:inline-block;padding:10px 16px;background:#17202a;color:#fff;text-decoration:none;border-radius:7px">Open request in ARAT</a></p>
-        <p style="color:#6b7280;font-size:12px">Quotation reference: ${escapeHtml(quote.reference)}</p>
-      </div>
-    </div>
-  </body>
-</html>`;
-
-    const textLines = pendingItems.map((item) => {
-      const product = Array.isArray(item.supplier_products) ? item.supplier_products[0] : item.supplier_products;
-      const productName = item.description || product?.product_name || item.model || product?.model_part_number || 'Quoted item';
-      return `- ${productName} | Qty: ${item.quantity} | Unit: ${Number(item.unit_price).toFixed(2)} ${quote.currency} | Total: ${Number(item.total).toFixed(2)} ${quote.currency}`;
-    }).join('\n');
-
-    const text = `Hello ${customerName},
-
-Please find our quotation ${quote.reference} below.
-
-${quote.body || ''}
-
-${textLines}
-
-Total: ${grandTotal.toFixed(2)} ${quote.currency}
-${quote.valid_until ? `Valid until: ${quote.valid_until}\n` : ''}
-Open your request in ARAT:
-${quoteUrl}`;
+        <p><strong>Total ${escapeHtml(money(grandTotal))}</strong></p>
+        ${quote.valid_until ? '<p>Valid until ' + escapeHtml(quote.valid_until) + '</p>' : ''}
+        <p><a href="${escapeHtml(quoteUrl)}" style="display:inline-block;padding:9px 14px;background:#23485d;color:#fff;text-decoration:none;border-radius:6px">View quotation in ARAT</a></p>
+      </div></body></html>`;
+    const text = [
+      message, '', ...lines.map((line) => [line.product, line.model !== line.product ? line.model : '', `Qty ${line.quantity}`,
+        money(line.unitPrice) + ' each', money(line.total), line.delivery].filter(Boolean).join(' · ')),
+      '', 'Total ' + money(grandTotal), quote.valid_until ? 'Valid until ' + quote.valid_until : '', '', quoteUrl,
+    ].join('\n');
+    const attachment = await buildQuotePdf({ reference, customer: customerName, currency, validUntil: quote.valid_until, preparedAt: quote.updated_at, lines });
 
     const provider = getEmailProvider();
     const result = await provider.send({
@@ -1849,6 +1950,7 @@ ${quoteUrl}`;
       subject,
       html,
       text,
+      attachments: [{ fileName: 'Quotation-' + reference.replace(/[^a-zA-Z0-9._-]/g, '-') + '.pdf', mimeType: 'application/pdf', content: attachment }],
       idempotencyKey,
       inquiryId: quote.inquiry_id,
     });

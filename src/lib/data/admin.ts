@@ -161,7 +161,7 @@ export async function getCustomerQuote(id: string) {
 
   const { data: items, error: itemError } = await supabase
     .from('customer_quote_items')
-    .select('id,description,model,brand,delivery_text,product_id,supplier_quote_id,quantity,unit_price,total,supplier_cost,supplier_currency,price_status,pricing_rule_id,exchange_rate_id,price_calculation,supplier_products(product_name,model_part_number)')
+    .select('id,description,model,brand,delivery_text,product_id,supplier_quote_id,quantity,unit_price,total,supplier_cost,supplier_currency,price_status,pricing_rule_id,exchange_rate_id,price_calculation,is_selected,supplier_products(product_name,model_part_number),supplier_quotes(availability,lead_time_text,incoterm,delivery_method,payment_terms,supplier_responses(suppliers(legal_name)))')
     .eq('customer_quote_id', id)
     .order('created_at', { ascending: true });
 
@@ -181,8 +181,8 @@ export async function getCustomerQuote(id: string) {
     reference:quoteDisplayReference(quote.reference,quote.display_reference),
     subject:displayText(quote.subject),body:displayText(quote.body),
     customers: oneRelated(quote.customers),
-    items: rows.map(item=>({...item,supplier_products:oneRelated(item.supplier_products)})),
-    confirmedItemCount: rows.filter((item) => item.price_status === 'admin_confirmed').length,
+    items: rows.map(item=>({...item,supplier_products:oneRelated(item.supplier_products),supplier_quotes:oneRelated(item.supplier_quotes)})),
+    confirmedItemCount: rows.filter((item) => item.is_selected && item.price_status === 'admin_confirmed').length,
     revisionRequest,
   };
 }

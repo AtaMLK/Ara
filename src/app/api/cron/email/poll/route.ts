@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { ToolError } from '@/lib/errors';
 import { pollImapInbox } from '@/lib/email/imap-inbound';
+import { processQueuedWorkflow } from '@/lib/ai/workflow';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,12 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    return NextResponse.json(await pollImapInbox());
+    const { supplierInquiries, ...result } = await pollImapInbox();
+    if (supplierInquiries.length) after(async () => {
+      const outcomes = await Promise.allSettled(supplierInquiries.map((inquiryId) => processQueuedWorkflow(5, inquiryId)));
+      for (const outcome of outcomes) if (outcome.status === 'rejected') console.error('Supplier reply processing failed', outcome.reason);
+    });
+    return NextResponse.json(result);
   } catch (error) {
     if (error instanceof ToolError) {
       const status = error.code === 'VALIDATION' ? 400 : error.code === 'AUTHORIZATION' ? 401 : 500;

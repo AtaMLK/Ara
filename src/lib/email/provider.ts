@@ -14,6 +14,10 @@ class ResendEmailProvider implements EmailProvider {
   const db=createSupabaseAdminClient();
   const attachments=[];
   for(const item of input.attachments??[]){
+   if('content' in item){
+    attachments.push({filename:item.fileName,content:item.content.toString('base64')});
+    continue;
+   }
    const {data,error}=await db.storage.from('supplier-email-attachments').download(item.storagePath);
    if(error||!data)throw new ToolError('NOT_FOUND','Email attachment could not be loaded');
    attachments.push({filename:item.fileName,content:Buffer.from(await data.arrayBuffer()).toString('base64')});
