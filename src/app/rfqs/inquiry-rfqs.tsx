@@ -13,6 +13,7 @@ export function InquiryRfqs({ inquiryId, items }: { inquiryId: string; items: Rf
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const eligible = items.filter((item) => ['pending_approval', 'approved'].includes(item.status));
+  const ordered = [...eligible, ...items.filter((item) => !eligible.includes(item))];
   const selectedIds = eligible.filter((item) => selected.includes(item.id)).map((item) => item.id);
 
   async function sendSelected() {
@@ -43,7 +44,7 @@ export function InquiryRfqs({ inquiryId, items }: { inquiryId: string; items: Rf
       </button>
     </div>}
     {failed && <p role="alert"><T>Some RFQs could not be sent. Review their status before retrying.</T></p>}
-    {items.length ? items.map((item) => <article key={item.id} style={{ display: 'grid', gap: '8px' }}>
+    {ordered.length ? ordered.map((item) => <article key={item.id} style={{ display: 'grid', gap: '8px' }}>
       {eligible.some((entry) => entry.id === item.id) && <label className="topbar-actions">
         <input type="checkbox" checked={selected.includes(item.id)} disabled={busy}
           onChange={(event) => setSelected((ids) => event.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id))} />

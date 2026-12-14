@@ -6,8 +6,8 @@ import { useRouter } from 'next/navigation';
 import { prepareSupplierRfqsAction, removeInquirySupplierAction, setSupplierVerificationAction } from '@/app/actions';
 import { T, useI18n } from '@/components/language';
 import { oneRelated } from '@/lib/data/relations';
-import { supplierEvidenceMatchesItem } from '@/lib/suppliers/product-evidence';
-import { aryaWebsite, isAryaWebsite, supplierRegion, type SourcingItem } from '@/lib/suppliers/sourcing';
+import { supplierCandidateMatchesInquiry } from '@/lib/suppliers/product-evidence';
+import { aryaWebsite, isAryaWebsite, sourcingItemForCandidate, supplierCountry, supplierRegion, type SourcingItem } from '@/lib/suppliers/sourcing';
 
 type Supplier = { primary_country: string | null; verification_status: string; identity_needs_review: boolean | null };
 type Requirement = { value: string };
@@ -19,6 +19,8 @@ type Candidate = {
   suppliers: Supplier | Supplier[] | null;
   requirements: Requirement | Requirement[] | null;
 };
+
+type DraftLink = { id: string; supplierId: string; website?: string | null };
 
 const issueLabels = {
   product: 'Confirm the product for this supplier.',
@@ -41,7 +43,17 @@ function title(value: string) {
   return value.replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
-export function SupplierCandidates({ inquiryId, candidates, items }: { inquiryId: string; candidates: Candidate[]; items: SourcingItem[] }) {
+function RfqLink({ draft }: { draft: DraftLink }) {
+  const id = 'rfq-' + draft.id;
+  return <Link href={'#' + id} onClick={() => {
+    const details = document.getElementById(id);
+    if (details instanceof HTMLDetailsElement) details.open = true;
+  }}><T>View RFQ</T></Link>;
+}
+
+export function SupplierCandidates({ inquiryId, candidates, items, drafts = [] }: {
+  inquiryId: string; candidates: Candidate[]; items: SourcingItem[]; drafts?: DraftLink[];
+}) {
   const router = useRouter();
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
@@ -51,19 +63,21 @@ export function SupplierCandidates({ inquiryId, candidates, items }: { inquiryId
   const [prepared, setPrepared] = useState<string[]>([]);
   const [issues, setIssues] = useState<Array<{ name: string; reason: keyof typeof issueLabels }>>([]);
 
-  const currentCandidates = candidates.filter((candidate) => {
-    const item = candidate.requirement_id ? items.find((row) => row.requirementIds.includes(candidate.requirement_id!)) : items.length === 1 ? items[0] : null;
-    return item ? supplierEvidenceMatchesItem(candidate, item) : items.every((row) => !row.model);
-  });
+  const currentCandidates = candidates.filter((candidate) => supplierCandidateMatchesInquiry(candidate, items));
   const arya = currentCandidates.filter((item) => isAryaWebsite(item.proposed_website));
+  const aryaDraft = drafts.find((draft) => isAryaWebsite(draft.website) || arya.some((item) => item.supplier_id === draft.supplierId));
   const regional = currentCandidates.filter((item) => !isAryaWebsite(item.proposed_website)).map((item) => {
     const supplier = oneRelated(item.suppliers);
-    return { item, supplier, region: supplierRegion(supplier?.primary_country || item.proposed_country) };
+    const country = supplierCountry(supplier?.primary_country);
+    const requestItem = sourcingItemForCandidate(item.requirement_id, items);
+    const draft = drafts.find((entry) => entry.supplierId === item.supplier_id);
+    const eligible = Boolean(item.supplier_id && supplier && !supplier.identity_needs_review && requestItem);
+    return { item, supplier, country, region: supplierRegion(country), requestItem, draft, eligible };
   });
-  // Keep candidates for items with no local or European option visible in the fallback section.
-  const preferredItems = new Set(regional.filter((row) => ['turkey', 'europe'].includes(row.region)).map((row) => row.item.requirement_id));
-  const shown = regional.filter((row) => row.region !== 'other' || !preferredItems.has(row.item.requirement_id));
-  const selectable = shown.filter(({ item, supplier }) => item.supplier_id && supplier && !supplier.identity_needs_review);
+  const selectable = regional.filter((row) => row.eligible);
+  const preferredItemIds = new Set(selectable.filter((row) => row.region === 'turkey' || row.region === 'europe')
+    .map((row) => row.requestItem?.requirementId));
+  const preferred = selectable.filter((row) => row.region !== 'other' || !preferredItemIds.has(row.requestItem?.requirementId) || row.draft);
   const activeSelection = selected.filter((id) => selectable.some(({ item }) => item.id === id));
   const regions = [
     { key: 'turkey', label: 'Türkiye' },
@@ -112,6 +126,7 @@ export function SupplierCandidates({ inquiryId, candidates, items }: { inquiryId
     <div className="list-item" style={{ flexWrap: 'wrap', gap: '12px' }}>
       <div>
         <strong><a href={aryaWebsite} target="_blank" rel="noreferrer">Arya Automation ↗</a></strong>
+        <div className="muted">Türkiye{aryaDraft && <> · <RfqLink draft={aryaDraft} /></>}</div>
         <div className="muted">
           {arya.some((entry) => entry.match_evidence?.arya_represented_brand)
             ? <><T>Assigned to Arya Automation</T> · {[...new Set(arya.map((entry) => entry.match_evidence?.arya_represented_brand).filter(Boolean))].join(', ')}</>
@@ -134,25 +149,27 @@ export function SupplierCandidates({ inquiryId, candidates, items }: { inquiryId
         </button>}
       </div>
     </div>
-    {selectable.length > 0 && <div className="topbar-actions">
-      <button type="button" className="secondary-button" disabled={busy} onClick={() => setSelected(selectable.map(({ item }) => item.id))}><T>Select all candidates</T></button>
+    {preferred.length > 0 && <div className="topbar-actions">
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => setSelected(preferred.map(({ item }) => item.id))}><T>{preferred.length === selectable.length ? 'Select all candidates' : 'Select preferred candidates'}</T></button>
       <button type="button" className="secondary-button" disabled={busy || !selected.length && !includeArya}
         onClick={() => { setSelected([]); setIncludeArya(false); }}><T>Clear selection</T></button>
     </div>}
     {regions.map(({ key, label }) => {
-      const entries = shown.filter((row) => row.region === key).sort((a, b) =>
+      const entries = regional.filter((row) => row.region === key).sort((a, b) =>
         Number(b.supplier?.verification_status === 'verified') - Number(a.supplier?.verification_status === 'verified') ||
         a.item.proposed_name.localeCompare(b.item.proposed_name),
       );
       if (!entries.length) return null;
       const count = new Set(entries.map(({ item }) => item.supplier_id ?? item.proposed_name)).size;
-      return <details key={key} open={key === 'turkey' || key === 'europe' && shown.filter((row) => row.region === 'turkey').length < 5 || key === 'other'}>
+      const open = entries.some((row) => row.draft) || key === 'turkey'
+        || (key === 'europe' && new Set(regional.filter((row) => row.region === 'turkey').map((row) => row.item.supplier_id)).size < 5)
+        || (key === 'other' && entries.some((row) => preferred.includes(row)));
+      return <details key={key} open={open}>
         <summary><strong><T>{label}</T></strong> · {count}</summary>
-        <div className="list">{entries.map(({ item, supplier }) => {
+        <div className="list">{entries.map(({ item, supplier, country, draft, eligible }) => {
           const website = websiteHref(item.proposed_website);
           const evidence = websiteHref(item.verification_evidence?.source_url);
           const verified = supplier?.verification_status === 'verified';
-          const eligible = !!(item.supplier_id && supplier && !supplier.identity_needs_review);
           const checked = activeSelection.includes(item.id);
           return <div className="list-item" key={item.id} style={{ flexWrap: 'wrap', gap: '12px' }}>
             <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
@@ -160,7 +177,7 @@ export function SupplierCandidates({ inquiryId, candidates, items }: { inquiryId
                 onChange={() => setSelected((ids) => checked ? ids.filter((id) => id !== item.id) : [...ids, item.id])} />
               <div>
                 <strong>{website ? <a href={website} target="_blank" rel="noreferrer">{item.proposed_name} ↗</a> : item.proposed_name}</strong>
-                <div className="muted">{supplier?.primary_country || item.proposed_country || <T>Country to confirm</T>} · <T>{title(supplier?.verification_status ?? 'unverified')}</T></div>
+                <div className="muted">{country || <T>Country to confirm</T>} · <T>{title(supplier?.verification_status ?? 'unverified')}</T>{draft && <> · <RfqLink draft={draft} /></>}</div>
                 <div className="muted">
                   {oneRelated(item.requirements)?.value}
                   {evidence && <>{' · '}<a href={evidence} target="_blank" rel="noreferrer"><T>Product evidence</T> ↗</a></>}

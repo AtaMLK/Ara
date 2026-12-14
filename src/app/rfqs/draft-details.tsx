@@ -5,12 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { DateText, T } from '@/components/language';
 import { updateRfqDraftAction } from '@/app/actions';
+import { supplierCountry } from '@/lib/suppliers/sourcing';
 import { SendRfqButton } from './approve-button';
 
 export type Rfq = {
   id: string; inquiry_id: string; subject: string; body: string; status: string;
   recipient_email: string | null; created_at: string;
-  suppliers: { legal_name: string } | null;
+  suppliers: { legal_name: string; primary_country: string | null } | null;
   inquiries: { reference: string } | null;
 };
 
@@ -20,6 +21,7 @@ export function RfqDraftDetails({ item, showInquiryLink = true }: { item: Rfq; s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const editable = ['draft', 'pending_approval'].includes(item.status);
+  const country = supplierCountry(item.suppliers?.primary_country);
   const statusLabel = item.status.replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -43,7 +45,7 @@ export function RfqDraftDetails({ item, showInquiryLink = true }: { item: Rfq; s
   }
 
   return <details className="detail-card" id={'rfq-' + item.id}>
-    <summary><strong>{item.suppliers?.legal_name ?? item.recipient_email ?? 'RFQ'}</strong> · <T>{statusLabel}</T> · <DateText value={item.created_at} /></summary>
+    <summary><strong>{item.suppliers?.legal_name ?? item.recipient_email ?? 'RFQ'}</strong>{country && <> · {country}</>} · <T>{statusLabel}</T> · <DateText value={item.created_at} /></summary>
     {showInquiryLink && <p><Link href={'/inquiries/' + item.inquiry_id + '#inquiry-rfqs'}>{item.inquiries?.reference ?? <T>Open request</T>}</Link></p>}
     <p><strong><T>Recipient</T></strong> {item.recipient_email ?? '—'}</p>
     {editing && editable ? <form onSubmit={save} style={{ display: 'grid', gap: '12px' }}>

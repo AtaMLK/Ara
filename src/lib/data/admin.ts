@@ -44,7 +44,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     supabase.from('inquiries').select('id', { count: 'exact', head: true })
       .in('status', ['processing', 'open', 'clarification_required', 'researching', 'rfq', 'quoting']),
     supabase.from('rfqs').select('id', { count: 'exact', head: true })
-      .in('status', ['draft', 'pending_approval']),
+      .eq('status', 'pending_approval'),
     supabase.from('customer_quotes').select('id', { count: 'exact', head: true })
       .eq('status', 'pending_approval'),
     supabase.from('tasks').select('id', { count: 'exact', head: true })
@@ -120,7 +120,7 @@ export async function listRfqs(search?: string, status?: string, inquiryId?: str
   const { supabase } = await requireAdminPage();
   let query = supabase
     .from('rfqs')
-    .select('id,inquiry_id,rfq_code,status,subject,body,recipient_email,created_at,sent_at,inquiries(reference,title,created_at,current_version,updated_at),suppliers(legal_name)')
+    .select('id,inquiry_id,supplier_id,rfq_code,status,subject,body,recipient_email,created_at,sent_at,inquiries(reference,title,created_at,current_version,updated_at),suppliers(legal_name,primary_country,website:supplier_websites!suppliers_primary_website_fk(url))')
     .order('created_at', { ascending: false })
     .limit(100);
 
@@ -130,7 +130,7 @@ export async function listRfqs(search?: string, status?: string, inquiryId?: str
 
   const { data, error } = await query;
   if (error) throw error;
-  return (data??[]).map(row=>{const inquiry=oneRelated(row.inquiries);return {...row,inquiries:inquiry?{...inquiry,reference:getInquiryDisplayReference(inquiry.reference,null,inquiry.created_at,inquiry.current_version,inquiry.updated_at)}:null,suppliers:oneRelated(row.suppliers)};});
+  return (data??[]).map(row=>{const inquiry=oneRelated(row.inquiries);const supplier=oneRelated(row.suppliers);return {...row,inquiries:inquiry?{...inquiry,reference:getInquiryDisplayReference(inquiry.reference,null,inquiry.created_at,inquiry.current_version,inquiry.updated_at)}:null,suppliers:supplier?{legal_name:supplier.legal_name,primary_country:supplier.primary_country,website_url:oneRelated(supplier.website)?.url}:null};});
 }
 
 export async function listCustomerQuotes(search?: string, status?: string) {

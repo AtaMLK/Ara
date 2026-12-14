@@ -1,9 +1,11 @@
 import { matchesProductPage } from '@/lib/ui/part-number-match';
 import { supplierNameIssue } from '@/lib/suppliers/identity';
 import { stableId } from '@/lib/data/stable-id';
-import { manufacturerBrandForModel } from '@/lib/suppliers/product-evidence';
+import { corroboratedHeadquarters, manufacturerBrandForModel, parseEvidenceUrl, registeredSupplierForExactModel, supplierWebsiteForEvidence } from '@/lib/suppliers/product-evidence';
+import { registeredSuppliersForSources } from '@/lib/suppliers/registered';
+import { prepareDefaultAryaRfq } from '@/lib/suppliers/rfq-drafts';
 import { assignRepresentedItemsToArya } from '@/lib/suppliers/arya';
-import { confirmedSourcingItems, isAryaWebsite, supplierRegion } from '@/lib/suppliers/sourcing';
+import { confirmedSourcingItems, isAryaWebsite, supplierCountry, supplierRegion } from '@/lib/suppliers/sourcing';
 import 'server-only';
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
@@ -949,27 +951,26 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
       for (const candidate of candidates) {
         if (!candidate.supplier_id) continue;
 
+        const { data: identity, error: identityError } = await supabase.from('suppliers')
+          .select('legal_name,primary_country,status,canonical_supplier_id,identity_needs_review').eq('id',candidate.supplier_id).single();
+        if (identityError) throw new ToolError('TRANSIENT', identityError.message);
+        const country = supplierCountry(identity?.primary_country);
         const evidence = {
           candidate_id: candidate.id,
-          supplier_name: candidate.proposed_name,
-          country: candidate.proposed_country,
+          supplier_name: identity?.legal_name,
+          country,
           website: candidate.proposed_website,
           ...((candidate.verification_evidence ?? {}) as Record<string, unknown>),
         };
 
-        const { data: identity } = await supabase.from('suppliers')
-          .select('status,canonical_supplier_id,identity_needs_review').eq('id',candidate.supplier_id).single();
-        const hasIdentity = Boolean(candidate.proposed_name?.trim()) && !supplierNameIssue(candidate.proposed_name || '')
-          && identity?.status === 'active' && !identity.canonical_supplier_id && !identity.identity_needs_review;
-        const hasCountry = Boolean(candidate.proposed_country?.trim()) && !/^(unknown|n\/a)$/i.test(candidate.proposed_country?.trim() || '');
+        const hasIdentity = identity?.status === 'active' && !identity.canonical_supplier_id
+          && !identity.identity_needs_review && !supplierNameIssue(identity.legal_name);
         const hasWebsite = Boolean(candidate.proposed_website?.trim());
 
-        if (hasIdentity && hasCountry && hasWebsite) {
+        if (hasIdentity && country && hasWebsite) {
           const { error: updateError } = await supabase
             .from('suppliers')
             .update({
-              legal_name: candidate.proposed_name,
-              primary_country: candidate.proposed_country,
               verification_status: 'verified',
               last_verified_at: new Date().toISOString(),
             })
@@ -1938,7 +1939,6 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
 
       const seen = new Set<string>();
       const searchedContacts = new Set<string>();
-      let createdCount = 0;
 
       const confirmedRequirements = await supabase
         .from('requirements')
@@ -1949,13 +1949,15 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
 
       const requirements = confirmedRequirements.data ?? [];
       const items = confirmedSourcingItems(requirements);
-      const identified = items.flatMap((item) => {
+      const identifyRepresentedItems = (results: NonNullable<typeof savedResults>, requested = items) => requested.flatMap((item) => {
         const model = item.model;
         if (item.brand || item.aryaBrand || !model) return [];
-        const brands = new Set((savedResults ?? []).map((result) =>
+        const brands = new Set(results.map((result) =>
           manufacturerBrandForModel(result.source_url, result.structured_data?.title, model)).filter(Boolean));
         return brands.size === 1 ? [{ ...item, aryaBrand: [...brands][0] }] : [];
       });
+      const identified = identifyRepresentedItems(savedResults ?? []);
+      let represented = items.some((item) => item.aryaBrand) || identified.length > 0;
       if (identified.length) {
         const arya = await assignRepresentedItemsToArya(supabase, inquiryId, identified);
         if (arya.assigned) await timeline(inquiryId, 'workflow_arya_assigned', { item_count: arya.assigned }, 'supplier_discovery');
@@ -1980,15 +1982,19 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           }
         });
 
-        const discoveryCandidates = new Map<string, { name: string; country?: string; website?: string; evidence: string[]; requirementIds?: string[] }>();
-        let selectedResults = results;
-        if (process.env.OPENAI_API_KEY && results.length) {
+        const registered = partNumbers.length ? await registeredSuppliersForSources(supabase, results.map((row) => row.source_url)) : [];
+        const registeredMatches = new Map(results.map((row) => [
+          row.source_url, registeredSupplierForExactModel(row.source_url, row.structured_data?.title, partNumbers, registered),
+        ] as const));
+        const unclassified = results.filter((row) => !registeredMatches.get(row.source_url));
+        const discoveryCandidates = new Map<string, { name: string; website?: string; evidence: string[]; requirementIds?: string[] }>();
+        if (process.env.OPENAI_API_KEY && unclassified.length) {
           const discoveryAi = await runAgent(
             { agentId: 'supplier_discovery', executionId: running.id, inquiryId },
             {
               requirements: confirmedRequirements.data ?? [],
               requested_items: items,
-              research_results: results.map((item) => ({
+              research_results: unclassified.map((item) => ({
                 source_name: item.source_name,
                 source_url: item.source_url,
                 finding: item.finding,
@@ -2005,8 +2011,8 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
                 'If the model uses an alternate key such as supplierName or companyName, it is normalized by the schema, but always prefer the canonical name field.',
                 'A source URL is evidence, not proof of supplier identity. The candidate must be supported by the supplied evidence.',
                 'Use only an exact source URL from the supplied research results as sourceUrl. Never invent a URL.',
-                'Use the supplier website only when the evidence supports that website as the supplier website.',
-                'Use a supplier country only when the evidence supports their location. The country used for a search and the web domain alone do not establish the supplier location.',
+                'Identify the legal company operating each product page. A manufacturer mentioned on a distributor product page is a separate company.',
+                'Do not infer headquarters from a branch, regional sales office, web domain, or search market.',
                 'Include supported suppliers in Türkiye first and then Europe. Keep other regions when neither Türkiye nor Europe can supply the item.',
                 'Assess each item separately. In requirementIds return only IDs of requested items supported by this exact supplier page.',
                 'Return multiple real suppliers per region when the evidence supports them.',
@@ -2017,12 +2023,11 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
             supplierDiscoveryOutputSchema,
           );
 
-          const allowedUrls = new Set(results.map((item) => item.source_url));
+          const allowedUrls = new Set(unclassified.map((item) => item.source_url));
           for (const candidate of discoveryAi.output.candidates) {
             if (!allowedUrls.has(candidate.sourceUrl)) continue;
             discoveryCandidates.set(candidate.sourceUrl, {
               name: candidate.name.trim(),
-              country: candidate.country?.trim() || undefined,
               website: candidate.website?.trim() || undefined,
               evidence: candidate.evidence ?? [],
               requirementIds: candidate.requirementIds,
@@ -2032,18 +2037,16 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           // extraction pass over the strongest evidence instead of concluding that
           // no supplier exists. This is still evidence-bound: every sourceUrl must
           // come from research_results and every name must be extracted from evidence.
-          if (discoveryCandidates.size === 0 && results.length > 0) {
-            const strongResults = results.filter((item) => {
+          if (discoveryCandidates.size === 0 && unclassified.length > 0) {
+            const strongResults = unclassified.filter((item) => {
               const haystack = [
                 item.source_name ?? '',
                 item.finding ?? '',
                 item.source_url ?? '',
               ].join(' ').toLowerCase();
 
-              return (
-                /(manufacturer|supplier|distributor|official|sales|contact|products?)/i.test(haystack) ||
-                /hansford|gmi/i.test(haystack)
-              );
+              return /(manufacturer|supplier|distributor|official|sales|contact|products?)/i.test(haystack)
+                || partNumbers.some((part) => haystack.includes(part.toLowerCase()));
             }).slice(0, 20);
 
             if (strongResults.length > 0) {
@@ -2051,7 +2054,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
                 { agentId: 'supplier_discovery', executionId: running.id, inquiryId },
                 {
                   requirements: confirmedRequirements.data ?? [],
-              requested_items: items,
+                  requested_items: items,
                   research_results: strongResults.map((item) => ({
                     source_name: item.source_name,
                     source_url: item.source_url,
@@ -2078,7 +2081,6 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
                 if (!allowedUrls.has(candidate.sourceUrl)) continue;
                 discoveryCandidates.set(candidate.sourceUrl, {
                   name: candidate.name.trim(),
-                  country: candidate.country?.trim() || undefined,
                   website: candidate.website?.trim() || undefined,
                   evidence: candidate.evidence ?? [],
                   requirementIds: candidate.requirementIds,
@@ -2091,7 +2093,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
           // extract an explicitly named company from the research finding itself.
           // This is not supplier invention: the name must appear in the evidence
           // and the result must match one of the confirmed requested brands.
-          if (discoveryCandidates.size === 0 && results.length > 0) {
+          if (discoveryCandidates.size === 0 && unclassified.length > 0) {
             const confirmedBrands = (confirmedRequirements.data ?? [])
               .filter((item) => item.type === 'specification')
               .map((item) => item.value.match(/brand\\s*:\\s*(.+)/i)?.[1]?.trim())
@@ -2126,7 +2128,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
               return undefined;
             };
 
-            for (const result of results) {
+            for (const result of unclassified) {
               const haystack = [
                 result.source_name ?? '',
                 result.finding ?? '',
@@ -2141,64 +2143,63 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
 
               discoveryCandidates.set(result.source_url, {
                 name,
-                website: /^https?:\/\//i.test(result.source_url) ? result.source_url : undefined,
                 evidence: [result.finding].filter(Boolean),
               });
             }
           }
 
-          selectedResults = results.filter((item) => discoveryCandidates.has(item.source_url));
         }
 
-        for (const result of selectedResults) {
+        for (const result of results) {
           if (!result.source_url) continue;
+          const supplierMatch = registeredMatches.get(result.source_url);
+          const aiCandidate = discoveryCandidates.get(result.source_url);
+          const name = supplierMatch?.legalName ?? aiCandidate?.name;
+          if (!name) continue;
 
-          let hostname = '';
+          let source: URL;
           try {
-            hostname = new URL(result.source_url).hostname.replace(/^www\./, '');
+            source = new URL(result.source_url);
           } catch {
             continue;
           }
+          const hostname = source.hostname.replace(/^www\./, '');
+          if (isAryaWebsite(source.href)) continue;
 
           const text = `${result.source_name ?? ''} ${result.finding ?? ''} ${result.structured_data?.title ?? ''}`.toLowerCase();
           const blockedSource = /(scribd|manualslib|manualmachine|pdfcoffee|researchgate|academia\\.edu|merriam-webster|newyorkfed|irs|sba|developer\\.android|arenasolutions)/i.test(hostname);
           const supplierSignal = /(manufacturer|supplier|distributor|fabricat|official dealer|official distributor|industrial|machinery|components?|electronics|sensor|instrumentation)/i.test(text);
           const commercialSignal = /(sales|contact|products?|catalog|quote|quotation|rfq|buy|stock|inventory|dealer|distributor|manufacturer)/i.test(text);
           const genericInformationSource = /(dictionary|survey|government|regulation|documentation|glossary|reference)/i.test(text);
-          if (blockedSource || !supplierSignal || (!commercialSignal && genericInformationSource)) continue;
+          const exactModels = models.filter((model) => matchesProductPage(source, result.structured_data?.title, [model.value]));
+          if (blockedSource || (!exactModels.length && (!supplierSignal || (!commercialSignal && genericInformationSource)))) continue;
 
-          const aiCandidate = discoveryCandidates.get(result.source_url);
-          if (!aiCandidate?.name) continue;
-
-          const proposedName = aiCandidate.name.slice(0, 240);
+          const proposedName = name.slice(0, 240);
           const key = proposedName.toLowerCase();
           if (blockedNames.has(key)) continue;
-          const source = new URL(result.source_url);
-          if (isAryaWebsite(source.href)) continue;
-          const exactModels = models.filter((model) => matchesProductPage(source, result.structured_data?.title, [model.value]));
           const relatedItems = exactModels.length
             ? items.filter((item) => exactModels.some((model) => item.requirementIds.includes(model.id)))
-            : items.filter((item) => !item.model && (aiCandidate.requirementIds?.includes(item.requirementId)
+            : items.filter((item) => !item.model && (aiCandidate?.requirementIds?.includes(item.requirementId)
               || items.length === 1 || text.includes(item.product.toLowerCase())));
           const matchedItems = relatedItems.filter((item) => !seen.has(key + ':' + item.requirementId));
           if (!matchedItems.length) continue;
 
-          const website = aiCandidate.website || `https://${hostname}`;
-          const country = aiCandidate.country ||
-            (result.structured_data?.country as string | undefined)?.trim() ||
-            null;
+          const website = supplierMatch?.website ?? supplierWebsiteForEvidence(source, aiCandidate?.website);
+          if (!website) continue;
 
           const identityIssue = supplierNameIssue(proposedName);
           if (identityIssue) {
             await createAlert(inquiryId, 'supplier_discovery', 'SUPPLIER_IDENTITY_REVIEW', identityIssue + ' Candidate: ' + proposedName);
             continue;
           }
-          const { data: supplierId, error: supplierError } = await supabase.rpc('arat_resolve_discovered_supplier', {
-            p_name: proposedName, p_country: country, p_website: website,
-            p_description: [result.finding?.slice(0,1600) || '', aiCandidate.evidence.join(' ').slice(0,400)].filter(Boolean).join(' ').slice(0,2000),
-          });
-          if (supplierError || typeof supplierId !== 'string') {
-            throw new ToolError('CONFLICT', supplierError?.message ?? 'Supplier identity could not be resolved');
+          let supplierId = supplierMatch?.id;
+          if (!supplierId) {
+            const { data, error } = await supabase.rpc('arat_resolve_discovered_supplier', {
+              p_name: proposedName, p_country: null, p_website: website,
+              p_description: [result.finding?.slice(0, 1600), aiCandidate?.evidence.join(' ').slice(0, 400)].filter(Boolean).join(' ').slice(0, 2000),
+            });
+            if (error || typeof data !== 'string') throw new ToolError('CONFLICT', error?.message ?? 'Supplier identity could not be resolved');
+            supplierId = data;
           }
 
           const primaryWebsite = () => supabase
@@ -2232,67 +2233,71 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
 
           const { data: supplier, error: supplierUpdateError } = await supabase
             .from('suppliers').update({ primary_website_id: primary.id })
-            .eq('id', supplierId).select('primary_country,verification_status').single();
+            .eq('id', supplierId).select('primary_country').single();
           if (supplierUpdateError || !supplier) throw new ToolError('CONFLICT', supplierUpdateError?.message ?? 'Supplier record not found');
 
           // Before a supplier can be used for RFQ, research its real contact channels.
           // Search specifically for the supplier's own domain and let the AI extract only
           // contact facts supported by the returned evidence.
-          let contactResearch: {
-            contacts: Array<{
-              name?: string;
-              email?: string;
-              phone?: string;
-              jobTitle?: string;
-              department?: string;
-              country?: string;
-              professionalProfile?: string;
-              evidence: string[];
-            }>;
-            emails: Array<{ email: string; evidence: string }>;
-          } = { contacts: [], emails: [] };
-
-          const { data: storedEmail } = await supabase.from('supplier_emails').select('id')
+          let country = supplierCountry(supplier.primary_country);
+          let countrySourceUrl = supplierMatch?.countrySourceUrl;
+          let contactResearch: ReturnType<typeof supplierContactResearchOutputSchema.parse> = { contacts: [], emails: [] };
+          const { data: storedEmail, error: emailReadError } = await supabase.from('supplier_emails').select('id')
             .eq('supplier_id', supplierId).eq('is_primary', true).eq('status', 'active').limit(1).maybeSingle();
-          if (discoveryProvider && !storedEmail && !searchedContacts.has(supplierId)) {
+          if (emailReadError) throw new ToolError('TRANSIENT', emailReadError.message);
+
+          if (discoveryProvider && (!storedEmail || !country) && !searchedContacts.has(supplierId)) {
             searchedContacts.add(supplierId);
+            const supplierHost = new URL(website).hostname;
             const contactResults = await discoveryProvider.search({
               inquiryId,
-              query: `site:${hostname} (contact OR sales OR "sales email" OR "email us" OR distributor OR "request a quote")`,
+              query: `site:${supplierHost} (contact OR sales OR headquarters OR "head office" OR "registered office" OR impressum)`,
               limit: 8,
             }).catch((error: unknown) => {
               console.error('Supplier contact search failed', supplierId, error);
               return [];
             });
+            const officialResults = contactResults.filter((item) => {
+              const url = parseEvidenceUrl(item.sourceUrl);
+              return url && supplierWebsiteForEvidence(url, website);
+            });
 
-            if (contactResults.length > 0) {
+            if (officialResults.length) {
               const contactAi = await runAgent(
                 { agentId: 'contact_research', executionId: running.id, inquiryId },
                 {
-                  supplier: {
-                    name: proposedName,
-                    website,
-                    country,
-                  },
-                  search_results: contactResults.map((item) => ({
-                    source_name: item.sourceName,
-                    source_url: item.sourceUrl,
-                    finding: item.finding,
-                    structured_data: item.structuredData,
-                    evidence: item.evidence,
+                  supplier: { name: proposedName, website, country },
+                  search_results: officialResults.map((item) => ({
+                    source_name: item.sourceName, source_url: item.sourceUrl, finding: item.finding,
+                    structured_data: item.structuredData, evidence: item.evidence,
                   })),
                   instructions: [
-                    'Verify contact information for this supplier using only the supplied search evidence.',
-                    'Prefer contact pages, official sales pages, official distributor pages, and official supplier domains.',
-                    'Extract email addresses only when explicitly present in the evidence. Never guess an email pattern.',
-                    'Extract contact person, department, job title, phone, country, and professional profile only when explicitly supported.',
-                    'Ignore generic directories and unrelated websites even if they mention the supplier.',
-                    'Return empty arrays when the evidence does not support a contact fact.',
+                    'Extract only contact information explicitly supported by the company’s own pages. Never guess an email.',
+                    'For headquarters, provide a verbatim excerpt from finding containing the headquarters or registered office label, its address and the written country at the end. Use the supplied source URL.',
+                    'The headquarters excerpt must exclude branch, sales office or subsidiary information. Return null for headquarters unless the evidence explicitly identifies the legal entity’s headquarters or registered office.',
+                    'Return empty contact and email arrays when the evidence does not support them.',
                   ],
                 },
                 supplierContactResearchOutputSchema,
               );
               contactResearch = contactAi.output;
+              const location = corroboratedHeadquarters(contactResearch.headquarters, website, officialResults);
+              if (!countrySourceUrl && location) {
+                const { error: locationError } = await supabase.from('supplier_sources').insert({
+                  supplier_id: supplierId, source_type: 'Official supplier location',
+                  source_url: location.sourceUrl, source_name: proposedName,
+                  evidence: { country: location.country, finding: location.excerpt },
+                });
+                if (locationError) throw new ToolError('TRANSIENT', locationError.message);
+                const { data: saved, error: countryError } = await supabase.from('suppliers')
+                  .update({ primary_country: location.country }).eq('id', supplierId)
+                  .eq('primary_country', supplier.primary_country).select('primary_country').maybeSingle();
+                if (countryError) throw new ToolError('TRANSIENT', countryError.message);
+                if (saved) {
+                  country = saved.primary_country;
+                  countrySourceUrl = location.sourceUrl;
+                }
+              }
             }
           }
 
@@ -2387,7 +2392,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
             inquiry_id: inquiryId,
             supplier_id: supplierId,
             proposed_name: proposedName.slice(0, 240),
-            proposed_country: supplier.primary_country || country,
+            proposed_country: country,
             proposed_website: website,
             match_evidence: {
               research_result_id: result.id,
@@ -2399,16 +2404,19 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
             verification_evidence: {
               source_url: result.source_url,
               source_name: result.source_name,
+              ...(countrySourceUrl ? { country_source_url: countrySourceUrl } : {}),
             },
             status: 'proposed',
           };
           const { error } = await supabase.from('supplier_candidates').upsert(
-            matchedItems.map((item) => ({ ...candidate, requirement_id: item.requirementId })),
+            matchedItems.map((item) => ({
+              ...candidate, requirement_id: item.requirementId,
+              match_evidence: { ...candidate.match_evidence, part_number: item.model ?? null },
+            })),
             { onConflict: 'inquiry_id,proposed_name,requirement_id', ignoreDuplicates: true },
           );
           if (error) throw new ToolError('CONFLICT', error.message);
           for (const item of matchedItems) seen.add(key + ':' + item.requirementId);
-          createdCount += matchedItems.length;
         }
 
       }
@@ -2423,7 +2431,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
         const uncovered = items.filter((item) => !item.aryaBrand && !identified.some((entry) => entry.requirementId === item.requirementId) && !candidates?.some((candidate) => {
           const supplier = Array.isArray(candidate.suppliers) ? candidate.suppliers[0] : candidate.suppliers;
           const linked = candidate.requirement_id ? item.requirementIds.includes(candidate.requirement_id) : items.length === 1;
-          const region = supplierRegion(supplier?.primary_country || candidate.proposed_country);
+          const region = supplierRegion(supplier?.primary_country);
           return linked && candidate.supplier_id && !supplier?.identity_needs_review && (region === 'turkey' || region === 'europe');
         }));
 
@@ -2441,6 +2449,12 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
               confidence: result.confidence, evidence: { ...result.evidence, regional_fallback: true },
             }))).select('id,source_name,source_url,finding,structured_data,relevance,confidence,evidence');
             if (fallback.error) throw new ToolError('TRANSIENT', fallback.error.message);
+            const newAssignments = identifyRepresentedItems(fallback.data ?? [], uncovered);
+            if (newAssignments.length) {
+              const arya = await assignRepresentedItemsToArya(supabase, inquiryId, newAssignments);
+              represented = true;
+              if (arya.assigned) await timeline(inquiryId, 'workflow_arya_assigned', { item_count: arya.assigned }, 'supplier_discovery');
+            }
             await discover(fallback.data ?? []);
           }
         }
@@ -2448,8 +2462,12 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
         if (saved.error) throw new ToolError('TRANSIENT', saved.error.message);
       }
 
-      const storedCandidates = (existingCandidates ?? []).filter((item) => ['proposed', 'finalized'].includes(item.status));
-      if (createdCount === 0 && storedCandidates.length === 0) {
+      const { count: candidateCount, error: countError } = await supabase.from('supplier_candidates')
+        .select('id', { count: 'exact', head: true }).eq('inquiry_id', inquiryId).in('status', ['proposed', 'finalized']);
+      if (countError) throw new ToolError('TRANSIENT', countError.message);
+
+      const defaultRfq = represented ? await prepareDefaultAryaRfq(inquiryId) : null;
+      if (!candidateCount) {
         await markExecutionSuccess(running.id, {
           research_case_id: research.id,
           candidate_count: 0,
@@ -2474,14 +2492,12 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
         return { execution: running, outcome: 'no_supplier_candidates' as const };
       }
 
-      const { count: candidateCount, error: countError } = await supabase.from('supplier_candidates')
-        .select('id', { count: 'exact', head: true }).eq('inquiry_id', inquiryId).in('status', ['proposed', 'finalized']);
-      if (countError) throw new ToolError('TRANSIENT', countError.message);
-
       await markExecutionSuccess(running.id, {
         research_case_id: research.id,
         candidate_count: candidateCount,
-        next_action: 'select_suppliers',
+        default_rfq_id: defaultRfq?.rfqIds[0] ?? null,
+        default_rfq_issues: defaultRfq?.issues ?? [],
+        next_action: defaultRfq?.rfqIds.length ? 'review_default_rfq' : 'select_suppliers',
         blocked: false,
       });
 
@@ -2508,6 +2524,7 @@ async function runStage(inquiryId: string, stage: WorkflowStage) {
       }
       if (arya.assigned) {
         await timeline(inquiryId, 'workflow_arya_assigned', { item_count: arya.assigned }, 'supplier_discovery');
+        if (arya.assigned === productItems.length) await prepareDefaultAryaRfq(inquiryId);
       }
 
       const fingerprint = stableId('research-requirements', ...productItems.map(({ product, brand, model, specifications }) =>

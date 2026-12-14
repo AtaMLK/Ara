@@ -60,17 +60,32 @@ export function confirmedSourcingItems(requirements: Requirement[]) {
 
 export type SourcingItem = ReturnType<typeof confirmedSourcingItems>[number];
 
+export function sourcingItemForCandidate(requirementId: string | null, items: readonly SourcingItem[]) {
+  return requirementId
+    ? items.find((item) => item.requirementIds.includes(requirementId))
+    : items.length === 1 ? items[0] : undefined;
+}
+
+function countryKey(value?: string | null) {
+  return typeof value === 'string' ? value.trim().toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '') : '';
+}
+
 const europeanCodes = 'AL AD AT BY BE BA BG HR CY CZ DK EE FI FR DE GR HU IS IE IT XK LV LI LT LU MT MD MC ME NL MK NO PL PT RO RU SM RS SK SI ES SE CH UA GB VA'.split(' ');
 const englishCountries = new Intl.DisplayNames('en', { type: 'region' });
 const turkishCountries = new Intl.DisplayNames('tr', { type: 'region' });
 const europe = new Set(europeanCodes.flatMap((code) => [code, englishCountries.of(code), turkishCountries.of(code)])
-  .map((country) => country?.trim().toLowerCase()));
-for (const alias of ['czech republic', 'united kingdom', 'uk', 'great britain', 'holland']) europe.add(alias);
+  .map(countryKey));
+for (const alias of ['czech republic', 'united kingdom', 'uk', 'great britain', 'holland', 'italia']) europe.add(alias);
 
 export function supplierRegion(country: string | null | undefined) {
-  const value = country?.trim().toLowerCase();
-  if (!value || ['unknown', 'unspecified', 'unconfirmed'].includes(value)) return 'unknown';
-  if (['tr', 'tur', 'turkey', 'türkiye', 'turkiye'].includes(value)) return 'turkey';
+  const value = countryKey(country);
+  if (!value || ['unknown', 'unspecified', 'unconfirmed', 'not confirmed', 'n/a', '—', '-'].includes(value)) return 'unknown';
+  if (['tr', 'tur', 'turkey', 'turkiye'].includes(value)) return 'turkey';
   if (europe.has(value)) return 'europe';
   return 'other';
+}
+
+export function supplierCountry(primary?: string | null, reported?: string | null) {
+  if (primary && supplierRegion(primary) !== 'unknown') return primary.trim();
+  return reported && supplierRegion(reported) !== 'unknown' ? reported.trim() : null;
 }

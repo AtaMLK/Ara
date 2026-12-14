@@ -15,7 +15,7 @@ export async function GET() {
     supabase.from('quote_revision_requests').select('id,quote_id,reason,free_text,customer_quotes!quote_revision_requests_quote_id_fkey(reference,display_reference)',{count:'exact'}).eq('status','pending_approval').order('created_at',{ascending:false}).limit(4),
     supabase.from('customer_quotes').select('id,reference,display_reference,status',{count:'exact'}).in('status',['draft','pending_approval']).not('parent_quote_id','is',null).order('updated_at',{ascending:false}).limit(4),
     supabase.from('customer_quotes').select('id',{count:'exact',head:true}).eq('status','pending_approval'),
-    supabase.from('rfqs').select('id',{count:'exact',head:true}).in('status',['draft','pending_approval']),
+    supabase.from('rfqs').select('id',{count:'exact',head:true}).eq('status','pending_approval'),
     supabase.from('ai_alerts').select('id',{count:'exact',head:true}).eq('status','open'),
     supabase.from('tasks').select('id',{count:'exact',head:true}).in('status',['open','in_progress']),
     supabase.from('notifications').select('id',{count:'exact',head:true}).eq('user_id',user.id).eq('record_type','inquiry').eq('title','New customer inquiry').is('read_at',null),

@@ -4,15 +4,23 @@ import { stableId } from '@/lib/data/stable-id';
 import { ToolError } from '@/lib/errors';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { findAryaSupplier } from './arya';
-import { confirmedSourcingItems } from './sourcing';
+import { confirmedSourcingItems, sourcingItemForCandidate, supplierCountry } from './sourcing';
 import { supplierEvidenceMatchesItem } from './product-evidence';
+import { renderSupplierRfq } from './rfq-message';
 
 type Item = ReturnType<typeof confirmedSourcingItems>[number];
 
-export async function prepareSelectedSupplierRfqs(
-  input: { inquiryId: string; candidateIds: string[]; includeArya: boolean },
-  adminId: string,
-) {
+type Selection = { inquiryId: string; candidateIds: string[]; includeArya: boolean };
+
+export function prepareSelectedSupplierRfqs(input: Selection, adminId: string) {
+  return prepareSupplierRfqs(input, adminId);
+}
+
+export function prepareDefaultAryaRfq(inquiryId: string) {
+  return prepareSupplierRfqs({ inquiryId, candidateIds: [], includeArya: true });
+}
+
+async function prepareSupplierRfqs(input: Selection, adminId?: string) {
   const supabase = createSupabaseAdminClient();
   const { inquiryId, includeArya } = input;
   const candidateIds = [...new Set(input.candidateIds)];
@@ -25,7 +33,10 @@ export async function prepareSelectedSupplierRfqs(
     includeArya ? findAryaSupplier(supabase) : null,
   ]);
   if (inquiry.error || !inquiry.data) throw new ToolError('NOT_FOUND', 'Inquiry not found');
-  if (inquiry.data.status === 'clarification_required') throw new ToolError('CONFLICT', 'Customer clarification is still required');
+  if (inquiry.data.status === 'clarification_required') {
+    if (!adminId) return { rfqIds: [], issues: [] };
+    throw new ToolError('CONFLICT', 'Customer clarification is still required');
+  }
   if (requirements.error || candidates.error) throw new ToolError('TRANSIENT', 'Could not load inquiry products or suppliers');
   if (candidates.data?.length !== candidateIds.length) throw new ToolError('CONFLICT', 'Supplier selection changed. Refresh and try again.');
 
@@ -35,9 +46,7 @@ export async function prepareSelectedSupplierRfqs(
   const issues: Array<{ name: string; reason: 'product' | 'identity' | 'email' | 'draft' }> = [];
 
   for (const candidate of candidates.data ?? []) {
-    const item = candidate.requirement_id
-      ? items.find((entry) => entry.requirementIds.includes(candidate.requirement_id!))
-      : items.length === 1 ? items[0] : undefined;
+    const item = sourcingItemForCandidate(candidate.requirement_id, items);
     if (!candidate.supplier_id || !item || !supplierEvidenceMatchesItem(candidate, item)) {
       issues.push({ name: candidate.proposed_name, reason: !candidate.supplier_id ? 'identity' : 'product' });
       continue;
@@ -46,14 +55,28 @@ export async function prepareSelectedSupplierRfqs(
     selection.add(item);
     bySupplier.set(candidate.supplier_id, selection);
   }
-  if (arya) bySupplier.set(arya.id, new Set(items));
-  else if (includeArya) issues.push({ name: 'Arya Automation', reason: 'identity' });
+  if (arya && adminId) bySupplier.set(arya.id, new Set(items));
+  else if (arya) {
+    const { data: assignments, error } = await supabase.from('supplier_candidates')
+      .select('requirement_id,proposed_website,match_evidence,verification_evidence')
+      .eq('inquiry_id', inquiryId).eq('supplier_id', arya.id).in('status', ['proposed', 'finalized']);
+    if (error) throw new ToolError('TRANSIENT', error.message);
+
+    const represented = new Set<Item>();
+    for (const assignment of assignments ?? []) {
+      const item = sourcingItemForCandidate(assignment.requirement_id, items);
+      if (item && assignment.match_evidence?.arya_represented_brand && supplierEvidenceMatchesItem(assignment, item)) {
+        represented.add(item);
+      }
+    }
+    if (represented.size) bySupplier.set(arya.id, represented);
+  } else if (includeArya) issues.push({ name: 'Arya Automation', reason: 'identity' });
 
   const rfqIds: string[] = [];
   if (!bySupplier.size) return { rfqIds, issues };
   const supplierIds = [...bySupplier.keys()];
   const [suppliers, emails, existing] = await Promise.all([
-    supabase.from('suppliers').select('id,legal_name,status,deleted_at,canonical_supplier_id,identity_needs_review').in('id', supplierIds),
+    supabase.from('suppliers').select('id,legal_name,primary_country,status,deleted_at,canonical_supplier_id,identity_needs_review').in('id', supplierIds),
     supabase.from('supplier_emails').select('supplier_id,email').eq('status', 'active').eq('is_primary', true).in('supplier_id', supplierIds),
     supabase.from('rfqs').select('id,supplier_id,status,rfq_items(requirement_id,requested_quantity,requested_data)').eq('inquiry_id', inquiryId)
       .in('supplier_id', supplierIds).order('created_at', { ascending: false }),
@@ -80,6 +103,10 @@ export async function prepareSelectedSupplierRfqs(
           ?? records.find((row) => row.requested_data?.type === 'quantity')?.requested_data.value;
         return records.length > 0 && (model ?? '') === (item.model ?? '') && (quantity ?? '') === (item.quantity ?? '');
       }) && entry.rfq_items.every((row) => selection.some((item) => item.requirementIds.includes(row.requirement_id)))));
+    if (!adminId && previous.some((entry) => entry.id !== id || entry.status !== 'draft')) {
+      if (prior?.status === 'pending_approval') rfqIds.push(prior.id);
+      continue;
+    }
     if (prior && prior.status !== 'draft') {
       rfqIds.push(prior.id);
       continue;
@@ -90,15 +117,7 @@ export async function prepareSelectedSupplierRfqs(
       issues.push({ name, reason: 'email' });
       continue;
     }
-    const modelList = selection.map((item) => item.model || item.product).join(', ').replace(/[\r\n]+/g, ' ');
-    const subject = modelList ? `Request for quotation — ${modelList.slice(0, 150)}` : 'Request for quotation';
-    const body = [
-      `Dear ${name} team,`, '', 'Could you please quote the following items?', '',
-      ...selection.map((item) => ['• ' + [item.brand, item.model, item.product].filter(Boolean).join(' '),
-        item.quantity && `  Quantity: ${item.quantity}`, ...item.specifications.map((spec) => '  ' + spec)].filter(Boolean).join('\n')),
-      '', 'Please include unit price, currency, stock or lead time, delivery terms, payment terms, and quotation validity.',
-      '', 'Kind regards,', 'Purchase Department',
-    ].join('\n');
+    const { subject, body } = renderSupplierRfq(name, supplierCountry(supplier.primary_country), selection);
     const rfqId = prior?.id ?? id;
     const { data: draft, error: draftError } = await supabase.from('rfqs').upsert({
       id: rfqId, inquiry_id: inquiryId, supplier_id: supplierId, status: 'draft', subject, body,
@@ -133,9 +152,9 @@ export async function prepareSelectedSupplierRfqs(
     const chosenCandidates = (candidates.data ?? []).filter((entry) => entry.supplier_id === supplierId).map((entry) => entry.id);
     if (chosenCandidates.length) await supabase.from('supplier_candidates').update({ status: 'finalized' })
       .eq('inquiry_id', inquiryId).eq('status', 'proposed').in('id', chosenCandidates);
-    if (draft || pending.data) await supabase.from('timeline_events').insert({
-      inquiry_id: inquiryId, event_type: 'rfq_draft_created', visibility: 'admin', actor_type: 'admin',
-      actor_user_id: adminId, metadata: { rfq_id: rfqId, supplier_id: supplierId, candidate_ids: chosenCandidates },
+    if (pending.data) await supabase.from('timeline_events').insert({
+      inquiry_id: inquiryId, event_type: draft ? 'rfq_draft_created' : 'rfq_submitted_for_approval', visibility: 'admin', actor_type: adminId ? 'admin' : 'system',
+      actor_user_id: adminId ?? null, metadata: { rfq_id: rfqId, supplier_id: supplierId, candidate_ids: chosenCandidates },
     });
   }
   return { rfqIds, issues };

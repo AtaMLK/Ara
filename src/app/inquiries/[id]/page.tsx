@@ -11,6 +11,7 @@ import {getInquiryDisplayReference} from '@/lib/ui/inquiry-reference';
 import {displayText,quoteDisplayReference} from '@/lib/ui/display-text';
 import {requestItems} from '@/lib/ui/request-items';
 import { confirmedSourcingItems } from '@/lib/suppliers/sourcing';
+import { supplierCandidateMatchesInquiry } from '@/lib/suppliers/product-evidence';
 import RequestItemsTable from '@/components/RequestItemsTable';
 import {InquiryEditForm} from './edit-form';
 
@@ -33,6 +34,12 @@ export default async function InquiryDetailPage({params}:{params:Promise<{id:str
  const inquiry=request.data,customer=oneRelated(inquiry.customers);
  const reference=getInquiryDisplayReference(inquiry.reference,null,inquiry.created_at,inquiry.current_version,inquiry.updated_at);
  const items=requestItems(inquiry.normalized_information,requirements.data??[]);
+ const sourcingItems=confirmedSourcingItems((requirements.data??[]).filter(row=>row.status==='confirmed'));
+ const supplierCount=new Set((candidates.data??[]).filter(row=>supplierCandidateMatchesInquiry(row,sourcingItems))
+  .map(row=>row.supplier_id??row.proposed_name.trim().toLowerCase())).size;
+ const drafts=rfqs.filter(row=>['draft','pending_approval','approved'].includes(row.status))
+  .map(row=>({id:row.id,supplierId:row.supplier_id,website:row.suppliers?.website_url}));
+ const pendingRfq=rfqs.find(row=>row.status==='pending_approval');
  const label=(value:string)=>value.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
  const latest=executions.data?.find(run=>run.status==='running'||run.status==='queued'||run.status==='failed')??executions.data?.[0];
  const research=executions.data?.find(run=>run.task_key.endsWith(':research')&&run.status==='succeeded');
@@ -46,11 +53,12 @@ export default async function InquiryDetailPage({params}:{params:Promise<{id:str
   :question?.status==='draft'?'Review and approve the question in Processing, then send it to the customer.'
   :question?.status==='pending_approval'?'Send the approved clarification email from Processing.'
   :question?.status==='sent'||(waitingForCustomer&&!replies.data?.length)?'Wait for the customer’s clarification reply.'
+  :pendingRfq?'Review the RFQ awaiting approval.'
   :noCandidates?'Review the requested specifications and confirm the exact model before continuing supplier research.'
   :latest?.status==='failed'||latest?.status==='queued'&&latest.error_message?'Review the error and retry from Processing.'
   :latest?.status==='running'?'The workflow is currently running.'
   :latest?.status==='queued'||!latest?'Workflow is queued.'
-  :latest?.output_ref?.next_action==='select_suppliers'?'Review the suppliers and choose which should receive an RFQ.'
+  :['select_suppliers','review_default_rfq'].includes(latest?.output_ref?.next_action)?'Review the suppliers and choose which should receive an RFQ.'
   :'Open Processing to review available actions.';
  const original=(inquiry.original_customer_text||inquiry.description||'').replace(/\\+r\\+n|\\+n|\\+r/g,'\n');
  return <div className="inquiry-page">
@@ -59,7 +67,7 @@ export default async function InquiryDetailPage({params}:{params:Promise<{id:str
   <section className="detail-card" aria-label="Workflow status">
    <div className="section-head"><h2><T>Workflow</T></h2><Link href={`/processing?inquiry=${id}`}><T>Open Processing</T></Link></div>
    <p>{workflowUnavailable?'Workflow status unavailable.':latest&&stage?`${label(stage)} · ${label(latest.status)}`:'No workflow has run yet.'}</p>
-   {!workflowUnavailable&&<p className="muted">{researchCount!==null?`${researchCount} web results · `:''}{candidates.data?.length??0} supplier candidates.</p>}
+   {!workflowUnavailable&&<p className="muted">{researchCount!==null?`${researchCount} web results · `:''}{supplierCount} supplier candidates.</p>}
    {noCandidates&&<p>No supplier candidate was supported by the available research.</p>}
    {latest?.status!=='succeeded'&&latest?.error_message&&<p className="muted"><T>{displayText(latest.error_message.slice(0,240))}</T></p>}
    {question?.status==='sent'&&question.sent_at&&<p role="status"><strong><T>Email sent to customer</T></strong> · {new Date(question.sent_at).toLocaleDateString('en-GB',{timeZone:'Europe/Istanbul'})} · Awaiting reply</p>}
@@ -74,7 +82,7 @@ export default async function InquiryDetailPage({params}:{params:Promise<{id:str
    </article>)}</div>
   </section>}
   <section className="inquiry-product-section"><div className="section-head"><h2><T>Requested products</T></h2><span className="muted">{items.length} {items.length===1?'item':'items'}</span></div><RequestItemsTable items={items} inquiryId={id}/></section>
-  <SupplierCandidates key={id} inquiryId={id} candidates={candidates.data??[]} items={confirmedSourcingItems((requirements.data??[]).filter(row=>row.status==='confirmed'))}/>
+  <SupplierCandidates key={id} inquiryId={id} candidates={candidates.data??[]} items={sourcingItems} drafts={drafts}/>
   <InquiryRfqs inquiryId={id} items={rfqs}/>
   <SupplierReplies inquiryId={id}/>
   <div className="inquiry-secondary">

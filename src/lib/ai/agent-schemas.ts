@@ -206,6 +206,7 @@ export const supplierDiscoveryOutputSchema = z.preprocess((value) => {
 }));
 
 export const supplierContactResearchOutputSchema = z.object({
+  headquarters: z.object({ country: z.string(), sourceUrl: z.string(), excerpt: z.string() }).nullish().catch(undefined),
   contacts: z.array(z.object({
     name: z.string().optional(),
     email: z.string().email().optional(),
