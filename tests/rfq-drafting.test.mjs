@@ -101,6 +101,7 @@ test('one represented-brand RFQ awaits approval until an admin selects another s
   assert.equal(rows.timeline_events.length, 1);
   assert.match(turkey.subject, /^Teklif talebi — D5036D, CTC-AC105$/i);
   assert.equal(rows.rfq_items.length, 2);
+  assert.match(turkey.body, /Aşağıdaki ürünler için/);
   assert.match(turkey.body, /Miktar — 18 adet/);
   assert.match(turkey.body, /ödeme koşulları/);
   assert.doesNotMatch(turkey.body, /PSU-42/);
@@ -110,6 +111,7 @@ test('one represented-brand RFQ awaits approval until an admin selects another s
   const abroad = rows.rfqs.find((row) => row.supplier_id === 'gmi');
   assert.equal(abroad.status, 'pending_approval');
   assert.match(abroad.subject, /^Request for quotation — D5036D$/i);
+  assert.match(abroad.body, /the following item\?/);
   assert.match(abroad.body, /Quantity — 18 pcs/);
   assert.match(abroad.body, /payment terms/);
 
@@ -126,6 +128,22 @@ test('one represented-brand RFQ awaits approval until an admin selects another s
   await prepareDefaultAryaRfq(inquiryId);
   assert.equal(rows.rfqs.length, 2);
   assert.equal(turkey.status, 'cancelled');
+});
+
+test('a confirmed part number and quantity identify a single item in the supplier email', () => {
+  const { renderSupplierRfq } = loadSupplierCode(resolve(root, 'src/lib/suppliers/rfq-message.ts'));
+  const item = {
+    brand: 'GMI', model: 'D5036D', product: 'Anahtar/yakınlık dedektörü',
+    quantity: '18 pcs', specifications: ['SIL 2', 'DIN ray montajı'],
+  };
+  const turkish = renderSupplierRfq('Arya Automation', 'Türkiye', [item]);
+  assert.match(turkish.body, /Aşağıdaki ürün için fiyat teklifinizi paylaşabilir misiniz\?/);
+  assert.match(turkish.body, /GMI — D5036D\n  Miktar — 18 adet/);
+  assert.doesNotMatch(turkish.body, /Anahtar\/yakınlık dedektörü|SIL 2|DIN ray montajı/);
+
+  const withoutModel = renderSupplierRfq('Arya Automation', 'Türkiye', [{ ...item, model: undefined }]);
+  assert.match(withoutModel.body, /Anahtar\/yakınlık dedektörü/);
+  assert.match(withoutModel.body, /SIL 2\n  DIN ray montajı/);
 });
 
 test('exact catalog evidence reuses the unambiguous registered supplier on its own domain', () => {
